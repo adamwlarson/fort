@@ -26,20 +26,44 @@ var previous_camera:Camera3D
 var refresh_clock:=0.0
 var guidance:Label
 var placement_status:Label
+var project_meter:ProgressBar
+var room_title:Label
+var ranks:=preload("res://scripts/fort_tiers.gd").new()
+var steps:Array[Label]=[]
 func _ready()->void:
-	layer=12;panel=PanelContainer.new();add_child(panel);panel.position=Vector2(14,74);panel.size=Vector2(550,640);panel.theme=FortInterface.theme()
-	var style:=FortInterface.frame(true);style.set_content_margin_all(20);panel.add_theme_stylebox_override("panel",style)
+	layer=12;panel=PanelContainer.new();add_child(panel);panel.position=Vector2(16,16);panel.size=Vector2(580,684);panel.theme=FortInterface.theme()
+	FortInterface.panel(panel,20)
 	var scroll:=ScrollContainer.new();scroll.custom_minimum_size=Vector2(550,560);panel.add_child(scroll)
 	stack=VBoxContainer.new();stack.size_flags_horizontal=Control.SIZE_EXPAND_FILL;stack.add_theme_constant_override("separation",6);scroll.add_child(stack)
-	detail=Label.new();detail.custom_minimum_size=Vector2(510,60);detail.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;stack.add_child(detail)
+	var header:=HBoxContainer.new()
+	stack.add_child(header)
+	var title:=Label.new()
+	title.text="Castle plans"
+	FortInterface.heading(title,24)
+	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	room_title=Label.new();room_title.add_theme_color_override("font_color",FortInterface.JADE)
+	room_title.add_theme_font_size_override("font_size",14)
+	header.add_child(room_title)
+	stack.add_child(ranks)
+	detail=Label.new();detail.custom_minimum_size=Vector2(510,60);detail.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;detail.add_theme_font_size_override("font_size",13)
+	detail.add_theme_color_override("font_color",FortInterface.MUTED)
+	stack.add_child(detail)
+	project_meter=ProgressBar.new()
+	project_meter.show_percentage=false
+	project_meter.custom_minimum_size.y=9
+	project_meter.add_theme_stylebox_override("background",FortInterface.plate(Color("#122434"),Color("#856b4b")))
+	project_meter.add_theme_stylebox_override("fill",FortInterface.plate(Color("#33a6a6"),Color("#78dcc5")))
+	stack.add_child(project_meter)
 	mode=OptionButton.new();stack.add_child(mode)
-	for text in ["ADD A ROOM next to this one","CHANGE this room's purpose","REMOVE this room"]:mode.add_item(text)
+	for text in ["Add an adjacent room","Change this room’s purpose","Remove this room"]:mode.add_item(text)
 	mode.item_selected.connect(func(_i):confirmation="";refresh_preview();update_guidance())
 	choices=OptionButton.new();stack.add_child(choices);kinds=OptionButton.new();stack.add_child(kinds)
 	for kind in FortCastle.TYPES:kinds.add_item(FortCastle.TYPES[kind].name)
 	choices.item_selected.connect(func(_i):confirmation="";refresh_preview();update_guidance());kinds.item_selected.connect(func(_i):confirmation="";refresh_preview();update_guidance())
 	placement_status=Label.new();placement_status.name="PlacementStatus";placement_status.custom_minimum_size.x=510;placement_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;stack.add_child(placement_status)
 	plan_button=button(stack,"PLACE ROOM",place_selected)
+	FortInterface.action(plan_button,true)
 	remodel_button=button(stack,"CHANGE THIS ROOM",func():
 		var next_kind:String="" if mode.selected==2 else FortCastle.TYPES.keys()[kinds.selected]
 		var token:=str([target,next_kind,castle.revision])
@@ -47,19 +71,35 @@ func _ready()->void:
 		send("castle_remodel",{"kind":next_kind});confirmation="")
 	fund_button=button(stack,"DELIVER SUPPLIES FROM THE SHARED STOCKPILE",func():send("castle_fund",{"shared":true}))
 	wall_button=button(stack,"ADD WALLS AROUND THIS ROOM   "+FortGlyphs.t("40{wood}  100{stone}"),func():send("castle_task",{"task":"walls"}))
+	FortInterface.action(fund_button,true)
 	services=VBoxContainer.new();stack.add_child(services)
 	cancel_button=button(stack,"CANCEL PROJECT (refunds unused supplies)",func():
 		if not confirming_cancel:confirming_cancel=true;cancel_button.text="CLICK AGAIN TO CANCEL THE PROJECT";return
 		send("castle_cancel");confirming_cancel=false)
-	button(stack,"CLOSE   (then hold E at the sign to build)",close_panel)
-	var help_panel:=PanelContainer.new();help_panel.name="CastleHelp";help_panel.position=Vector2(500,74);help_panel.size=Vector2(600,70);help_panel.scale=Vector2.ONE*.74;help_panel.theme=FortInterface.theme();add_child(help_panel)
-	var help_style:=FortInterface.frame(true);help_style.set_content_margin_all(12);help_panel.add_theme_stylebox_override("panel",help_style)
-	guidance=Label.new();guidance.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;guidance.custom_minimum_size=Vector2(565,44);help_panel.add_child(guidance)
+	button(stack,"Return to the fort     ·     Esc",close_panel)
+	var help_panel:=PanelContainer.new();help_panel.name="CastleHelp";help_panel.position=Vector2(640,16);help_panel.size=Vector2(620,70);help_panel.theme=FortInterface.theme();add_child(help_panel)
+	FortInterface.panel(help_panel,10)
+	var path:=VBoxContainer.new()
+	help_panel.add_child(path)
+	var track:=HBoxContainer.new()
+	path.add_child(track)
+	for step in ["1    Plan","2    Supply","3    Build"]:
+		var waypoint:=Label.new()
+		waypoint.text=step
+		waypoint.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		waypoint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		waypoint.add_theme_font_override("font",FortInterface.face())
+		waypoint.add_theme_font_size_override("font_size",14)
+		track.add_child(waypoint)
+		steps.append(waypoint)
+	guidance=Label.new();guidance.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;guidance.custom_minimum_size=Vector2(565,39)
+	guidance.add_theme_font_size_override("font_size",13)
+	guidance.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	path.add_child(guidance)
 	panel.visibility_changed.connect(func():help_panel.visible=panel.visible)
 	planner=FortCastlePlanner.new();planner.menu=self;add_child(planner)
 	panel.visibility_changed.connect(func():planner.visible=panel.visible)
 	panel.hide()
-	panel.scale=Vector2.ONE*.74
 func button(parent:Node,title:String,action:Callable)->Button:
 	var b:=Button.new();b.text=title;parent.add_child(b);b.pressed.connect(action);return b
 func place_selected()->void:
@@ -89,8 +129,9 @@ func close_panel()->void:
 	if is_instance_valid(previous_camera):previous_camera.current=true
 func _process(delta:float)->void:
 	if not panel.visible:return
-	panel.size.y=minf(600,castle.world.get_viewport().get_visible_rect().size.y-95)
-	(panel.get_child(0) as ScrollContainer).custom_minimum_size.y=panel.size.y-40
+	var height:=clampf(stack.get_combined_minimum_size().y+47.,375.,castle.world.get_viewport().get_visible_rect().size.y-36.)
+	(panel.get_child(0) as ScrollContainer).custom_minimum_size.y=height-40.
+	panel.size.y=height
 	var p:=castle.world.local_player()
 	if not p or not castle.rooms.has(anchor) or p.health<=0 or p.position.distance_to(castle.rooms[anchor].sign)>4 or castle.world.ended:close_panel();return
 	if not castle.rooms.has(target):target=anchor
@@ -105,6 +146,8 @@ func refresh()->void:
 	for child in services.get_children():services.remove_child(child);child.queue_free()
 	var r:Dictionary=castle.rooms[target]
 	fund_button.disabled=r.task=="" or not castle.needs_supplies(r)
+	fund_button.visible=r.task!=""
+	cancel_button.visible=r.task!=""
 	wall_button.disabled=not r.complete or r.task!=""
 	for id in r.walls:
 		if castle.world.defenses.has(id):wall_button.disabled=true
@@ -128,11 +171,25 @@ func refresh()->void:
 			var upgrade:=button(services,"UPGRADE ROOM TO LEVEL %d   "%(FortCastleFeatures.level(r)+1)+GameData.supplies_text(FortCastleFeatures.upgrade_cost(r),true),func():send("castle_task",{"task":"upgrade_room"}))
 			upgrade.disabled=r.task!="" or FortCastleFeatures.level(r)>=4 or castle.world.hearth_level<FortCastleFeatures.level(r)+1
 			upgrade.tooltip_text=FortCastleFeatures.benefit(r)
+			if FortCastleFeatures.level(r)>=4:upgrade.text="ROOM AT MAXIMUM LEVEL"
+			elif upgrade.disabled:upgrade.text="ROOM UPGRADE    ·    Requires Hearth tier %d"%(FortCastleFeatures.level(r)+1)
+			else:FortInterface.action(upgrade)
+		var edge_toggle:=Button.new()
+		edge_toggle.text="Doors, gates & walls     +"
+		edge_toggle.toggle_mode=true
+		services.add_child(edge_toggle)
+		var edges:=VBoxContainer.new()
+		edges.hide()
+		services.add_child(edges)
+		edge_toggle.toggled.connect(func(open:bool):
+			edges.visible=open
+			edge_toggle.text="Doors, gates & walls     −" if open else "Doors, gates & walls     +")
 		for side in range(4):
-			var row:=HBoxContainer.new();services.add_child(row)
+			var row:=HBoxContainer.new();edges.add_child(row)
 			var label:=Label.new();label.text=FortCastleFeatures.SIDES[side]+" side";label.custom_minimum_size.x=135;row.add_child(label)
 			for option in ["open","gate","solid"]:
 				var b:=button(row,{"open":"Open doorway","gate":"Auto gate","solid":"Solid wall"}[option],func():send("castle_task",{"task":"edge:%d:%s"%[side,option]}));b.disabled=r.task!=""
+				b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		if r.kind=="Sentry":button(services,"BUILD WINDOW CANNONS   "+FortGlyphs.t("40{wood}  32{iron}  20{stone}"),func():send("castle_task",{"task":"sentry_cannons"}))
 	if r.complete and r.kind=="Gatherers":
 		var choice:=OptionButton.new();services.add_child(choice)
@@ -147,10 +204,18 @@ func refresh()->void:
 func update_guidance()->void:
 	if not castle.rooms.has(target):return
 	var r:Dictionary=castle.rooms[target]
+	var current:int=0 if r.task=="" else (1 if castle.needs_supplies(r) else 2)
+	for i in steps.size():
+		var tag:=steps[i]
+		if tag.get_meta("active",-1)==current:continue
+		tag.set_meta("active",current)
+		tag.add_theme_color_override("font_color",FortInterface.GOLD if i==current else (FortInterface.JADE if i<current else FortInterface.MUTED))
+		if i==current:tag.add_theme_stylebox_override("normal",FortInterface.banner(Color("#125164")))
+		else:tag.remove_theme_stylebox_override("normal")
 	guidance.modulate=Color("#f0d59d")
 	if r.task!="":
-		if castle.needs_supplies(r):guidance.text="STEP 2: DELIVER SUPPLIES.  Still needs  "+GameData.supplies_text(castle.remaining(r),true)+"\nClose this menu and hold E at the sign. The shared stockpile is used first, then your pack."
-		else:guidance.text="STEP 3: BUILD.  Close this menu and HOLD E at the sign until it reaches 100%.\nThis room's other options unlock when the project is finished or cancelled."
+		if castle.needs_supplies(r):guidance.text="STEP 2   ·   Deliver the remaining supplies    "+GameData.supplies_text(castle.remaining(r),true)+"\nClose this menu and hold E at the sign. The shared stockpile is used first, then your pack."
+		else:guidance.text="STEP 3   ·   Close this menu and HOLD E at the sign to build.\nKeep working without a break. Every fourth strike counts double."
 		return
 	if mode.selected!=0:guidance.text="CHANGE OR REMOVE A FINISHED ROOM.  Remove your defenses from it first.\nPick the new purpose, click twice to confirm, then deliver supplies and hold E at the sign.";return
 	if options.is_empty():guidance.text="NO FREE SIDE HERE.  Rooms are built from the sign of the room next to them.\nWalk to the sign of a finished room on the edge of the castle and press K there.";return
@@ -166,7 +231,7 @@ func update_guidance()->void:
 	var reason:=castle.plan_reason(target,options[choices.selected],kind) if choices.selected>=0 else "Choose a direction"
 	if reason!="":
 		guidance.modulate=Color("#f3a58b");guidance.text="CANNOT BUILD THIS ROOM HERE\n"+reason
-	else:guidance.text="STEP 1: PICK A SIDE AND A ROOM TYPE, THEN PRESS PLACE ROOM.\nTrees and loose rocks in the way are cleared for you."
+	else:guidance.text="STEP 1   ·   Pick a side and a room type, then press Place room.\nTrees and loose rocks in the way are cleared for you."
 func refresh_preview()->void:
 	_refresh_preview()
 	if not at_selected_sign():
@@ -184,14 +249,29 @@ func _refresh_preview()->void:
 	var r:Dictionary=castle.rooms[target]
 	plan_button.disabled=true
 	placement_status.hide();placement_status.text=""
-	detail.text="CASTLE PLANS  ·  FLOOR %d  ·  %d rooms  ·  %d of 4 ground rooms needed for upstairs\n"%[int(r.floor)+1,castle.rooms.size(),mini(4,castle.completed_ground())]
-	detail.text+="%s, level %d:  "%["Keep" if r.kind=="Keep" else FortCastle.TYPES[r.kind].name,FortCastleFeatures.level(r)]+FortCastleFeatures.benefit(r)+"\n"
-	if r.task!="":detail.text+="Project: %s  %d%%  ·  still needs  %s\n"%[r.task,int(100*r.work/maxf(1,r.total)),GameData.supplies_text(castle.remaining(r),true)]
-	if r.task!="":detail.text+="Delivered: "+GameData.supplies_text(r.funded,true)+"\n"
+	project_meter.visible=r.task!=""
+	project_meter.value=100.*r.work/maxf(1.,r.total) if r.task!="" else 0.
+	if r.kind=="Keep":
+		room_title.text="Keep   ·   Hearth tier %d"%castle.world.hearth_level
+		ranks.show_tier(castle.world.hearth_level,GameData.MAX_HEARTH)
+	else:
+		room_title.text="%s   ·   Level %d"%[FortCastle.TYPES[r.kind].name,FortCastleFeatures.level(r)]
+		ranks.show_tier(FortCastleFeatures.level(r),4)
+	detail.text="Storey %d    ·    Rooms   %d    ·    Ground wings for upper floors    %d / 4\n"%[int(r.floor)+1,castle.rooms.size(),mini(4,castle.completed_ground())]
+	detail.text+=FortCastleFeatures.benefit(r)+"\n"
+	if r.task!="":
+		var needed:String="Still needed    "+FortGlyphs.cost(castle.remaining(r)) if castle.needs_supplies(r) else "All supplies delivered"
+		detail.text+="Progress    %d%%    ·    %s\n"%[int(project_meter.value),needed]
+		if not r.funded.is_empty():detail.text+="Delivered    "+GameData.supplies_text(r.funded,true)+"\n"
+		detail.text+="Hold E at the sign. Every fourth consecutive strike counts double.\n"
 	if r.kind=="Gatherers":detail.text+="First 4 lodges staffed: 2 nearby resources / 12s in daylight.\n"
 	choices.visible=mode.selected==0;kinds.visible=mode.selected!=2;plan_button.visible=mode.selected==0;remodel_button.visible=mode.selected!=0
 	var focus:=FortCastle.position(r)
-	mode.disabled=r.task!="";services.visible=r.task==""
+	mode.disabled=r.task!=""
+	mode.visible=r.task==""
+	wall_button.visible=r.task==""
+	fund_button.visible=r.task!="" and castle.needs_supplies(r)
+	services.visible=r.task==""
 	if r.task!="":
 		choices.hide();kinds.hide();plan_button.hide();remodel_button.hide()
 		var planned_kind:String=r.get("remodel_kind",r.kind)
@@ -224,10 +304,22 @@ func _refresh_preview()->void:
 	plan_button.disabled=reason!=""
 	placement_status.show();placement_status.modulate=Color("#a9d99a") if reason=="" else Color("#f3a58b")
 	placement_status.text="READY TO PLACE" if reason=="" else "REQUIRED BEFORE PLACING\n"+reason
+	if reason=="":
+		var shortfall:Dictionary={}
+		for key in data.cost:
+			var amount:=int(data.cost[key])-int(castle.world.shared.get(key,0))
+			if amount>0:shortfall[key]=amount
+		if not shortfall.is_empty():placement_status.text+="   ·   Still to supply   "+GameData.supplies_text(shortfall,true)
 	if int(option.floor)>0 and reason=="":placement_status.text+="\nGround wings: %d/4 complete (keep excluded). Finished support below verified."%castle.completed_ground()
-	detail.text+="New room:  "+data.desc+"\nCost  "+GameData.supplies_text(data.cost,true)
-	if not info.defenses.is_empty() or not info.resources.is_empty() or not info.scenery.is_empty():detail.text+="\n"+FortCastleClearance.summary(info)
+	detail.text+="Proposed    "+data.desc
+	if not info.defenses.is_empty():detail.text+="\n"+FortCastleClearance.summary(info)
+	elif not info.resources.is_empty() or not info.scenery.is_empty():
+		detail.text+="\nClearing    ·    Resources   %d      Scenery   %d"%[info.resources.size(),info.scenery.size()]
 	ghost=FortCastlePreview.make(castle,option,kind,reason=="");castle.world.add_child(ghost);position_camera(FortCastle.position(option))
 func position_camera(focus:Vector3)->void:
 	if not is_instance_valid(overview):return
-	overview.position=focus+Vector3(-12,31,23);overview.look_at(focus+Vector3(-12,0,0))
+	# Center the proposed room in the open area above the folded floor plan.
+	overview.position=focus+Vector3(0,34,26)
+	overview.look_at(focus)
+	var cursor:=overview.project_position(Vector2(926,232),overview.position.distance_to(focus))
+	overview.position+=focus-cursor

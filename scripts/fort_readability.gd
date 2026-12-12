@@ -38,7 +38,7 @@ func _process(delta:float)->void:
 		var badge:Control=badges[id]
 		if not world.resource_nodes.has(id):badge.hide();continue
 		var r:Dictionary=world.resource_nodes[id];var point:Vector3=r.node.position+Vector3.UP*(3 if FortForestry.is_tree(r) else 1.7)
-		badge.visible=r.amount>0 and (not world.menu_open or world.castle.menu.panel.visible) and not camera.is_position_behind(point)
+		badge.visible=not world.is_night and not world.local_build_mode and r.amount>0 and (not world.menu_open or world.castle.menu.panel.visible) and not camera.is_position_behind(point)
 		if badge.visible:
 			var screen:=camera.unproject_position(point);badge.position=screen-Vector2(badge.size.x*.5,20)
 			badge.visible=Rect2(15,170,1250,405).has_point(screen) and (not world.castle.menu.panel.visible or screen.x>630)
@@ -64,7 +64,7 @@ func _process(delta:float)->void:
 	if not world.menu_open:
 		receipt_time=maxf(0,receipt_time-delta)
 		if receipt_time<=0 and not loot_queue.is_empty():show_loot(loot_queue.pop_front())
-	receipt.visible=receipt_time>0 and not world.menu_open and not world.ended
+	receipt.visible=not world.is_night and receipt_time>0 and not world.menu_open and not world.ended
 func scan_resources(p:FortPlayer)->void:
 	var origin:=p.position;var planning:=world.castle.menu.panel.visible and is_instance_valid(world.castle.menu.ghost)
 	if planning:origin=world.castle.menu.ghost.position

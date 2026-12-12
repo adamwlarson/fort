@@ -105,6 +105,9 @@ static func populate(world:Node3D)->void:
 	make_landmarks(root,world)
 	# Camp dressing fits inside the walls and stays out of the four gateway lanes.
 	var tent:=place(root,"camp_tent",Vector3(-4.6,FortCastle.BASE,4.3),-0.35,0.88)
+	# Preserve the original solid hull and camp footprint.
+	for part in tent.find_children("*","MeshInstance3D",true,false):part.hide()
+	tent.add_child(FortArt.asset("kiln_tent"))
 	tent.add_to_group("starter_dressing")
 	FortArt.box_collider(tent,Vector3(1.9,1.45,1.8),Vector3(0,0.7,0))
 	var barrel:=place(root,"barrel",Vector3(5.7,FortCastle.BASE,-4.0),0,0.85)
@@ -168,6 +171,7 @@ static func instance_asset(parent:Node3D,key:String,poses:Array[Transform3D],rea
 	for part in parts:
 		var batch:=MultiMeshInstance3D.new()
 		batch.name=key+"_batch"
+		if key in ["fern","wildflowers","moss_rock"]:batch.set_meta("groundcover",true)
 		var multimesh:=MultiMesh.new()
 		multimesh.transform_format=MultiMesh.TRANSFORM_3D
 		multimesh.mesh=part.mesh

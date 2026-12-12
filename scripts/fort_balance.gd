@@ -2,13 +2,28 @@ class_name FortBalance
 extends RefCounted
 
 # Threat points, not hit points: specialists consume a larger part of each assault.
-const COST := {"Raider":10,"EmberRunner":13,"Brute":30,"Ashwing":18,"Sapper":25,"Cinderlobber":30,"Bombwing":35,"FireArcher":22,"Shieldguard":24,"Prowler":16,"Hexer":32}
+const COST := {"Raider":10,"EmberRunner":13,"Brute":30,"Ashwing":18,"Sapper":25,"Cinderlobber":30,"Bombwing":35,"FireArcher":22,"Shieldguard":24,"Prowler":16,"Hexer":32,"Briarhart":32,"Gloamwing":38}
 const CREW := [1.0,1.75,2.6,3.5,4.45,5.45,6.5,7.6]
 const FRONT_NAMES := ["SOUTH","EAST","NORTH","WEST"]
+## Fort 34: the horde. Every raid brings HORDE times as many raiders as it did in Fort 33,
+## each with RAIDER_HP of the health and RAIDER_DAMAGE of the bite on the first night. Both
+## then climb every night (HP_GROWTH, DAMAGE_GROWTH), so by night ten a single raider is about
+## as tough as it was before there were five of it. These five numbers are the whole dial.
+const HORDE := 5
+const RAIDER_HP := .6
+const RAIDER_DAMAGE := .5
+const HP_GROWTH := .05
+const DAMAGE_GROWTH := .03
+## Health and damage of one raider on a given night, relative to Fort 33.
+static func toughness(night:int)->float:return RAIDER_HP*(1.0+HP_GROWTH*maxi(0,night-1))
+static func bite(night:int)->float:return RAIDER_DAMAGE*(1.0+DAMAGE_GROWTH*maxi(0,night-1))
+## The most raiders alive at once: the usual ceiling, and the ceiling against a very strong fort.
+const ACTIVE_LIMIT := 100*HORDE
+const SURGE_LIMIT := 140*HORDE
 
 static func budget(night:int,hearth:int,crew:int)->int:
 	var n:=mini(29,maxi(0,night-1))
-	return roundi((70+18*n+4*n*n+maxi(0,night-30)*80)*10*CREW[clampi(crew,1,GameData.MAX_PLAYERS)-1]*(1+.1*(clampi(hearth,1,GameData.MAX_HEARTH)-1)))
+	return roundi((70+18*n+4*n*n+maxi(0,night-30)*80)*10*CREW[clampi(crew,1,GameData.MAX_PLAYERS)-1]*(1+.1*(clampi(hearth,1,GameData.MAX_HEARTH)-1)))*HORDE
 
 ## Fort 31: how much fort the crew has built. Towers count by kind and upgrade level,
 ## walls, castle rooms and building pieces a little each.
@@ -33,7 +48,7 @@ static func pressure(fort_strength:float,hearth:int)->float:
 
 static func active_cap(night:int,crew:int)->int:
 	crew=clampi(crew,1,GameData.MAX_PLAYERS)
-	return mini(100,roundi(22+(crew-1)*12+maxi(0,night-1)*(3+crew*.5)))
+	return mini(ACTIVE_LIMIT,roundi(22+(crew-1)*12+maxi(0,night-1)*(3+crew*.5))*HORDE)
 
 static func fronts(night:int,crew:int)->int:
 	return mini(4,clampi(crew,1,4)+(1 if crew==1 and night>=6 else 0))
@@ -43,18 +58,20 @@ static func category(kind:String)->String:
 
 static func special_cap(kind:String,night:int,crew:int)->int:
 	match category(kind):
-		"Hexer":return crew
-		"Shieldguard":return crew+2
-		"Sapper":return crew
-		"bombard":return (1 if night<7 else 2) if crew==1 else crew+1
-		"Brute":return crew+1+int(night/4)
-		"Ashwing":return crew+1+int(night/3)
-	return 100
+		"Briarhart":return mini(5,crew+1)
+		"Gloamwing":return mini(3,crew)
+		"Hexer":return crew*HORDE
+		"Shieldguard":return (crew+2)*HORDE
+		"Sapper":return crew*HORDE
+		"bombard":return ((1 if night<7 else 2) if crew==1 else crew+1)*HORDE
+		"Brute":return (crew+1+int(night/4))*HORDE
+		"Ashwing":return (crew+1+int(night/3))*HORDE
+	return SURGE_LIMIT
 
 static func pool(night:int)->Array[String]:
 	var result:Array[String]=["Raider","Raider","Raider","Raider","Raider","Raider","Raider","Raider","EmberRunner","EmberRunner"]
-	if night>=2:result.append_array(["Brute","Brute","Ashwing","Ashwing"])
-	if night>=3:result.append_array(["Sapper","Cinderlobber","FireArcher"])
+	if night>=2:result.append_array(["Brute","Brute","Ashwing","Ashwing","Briarhart"])
+	if night>=3:result.append_array(["Sapper","Cinderlobber","FireArcher","Gloamwing"])
 	if night>=4:result.append("Bombwing")
 	if night>=6:result.append("Prowler")
 	if night>=8:result.append("Shieldguard")

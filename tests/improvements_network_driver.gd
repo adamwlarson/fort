@@ -41,11 +41,14 @@ func run()->void:
 	if server:
 		p.position=FortHearthGrowth.workshop(w);w.pets.recruit(1,0,w.pets.revision)
 		var pet:Dictionary=w.pets.pets[1];pet.cargo=3;pet.cargo_kind="stone";pet.node.position=Vector3(100,0,100)
+		w.shared.stone=1000 # recruiting spent stone; the release below must add exactly the cargo
 		phase(102)
 		for id in w.players:w.broadcast("recv_teleport",[int(id),FortHearthGrowth.workshop(w)+Vector3(2,0,0)])
-	verify(await until(func():return w.shared.crystal==102 and w.pets.pets.has(1)),"remote pet cargo and distant position replicated")
+	verify(await until(func():return w.shared.crystal==102),"pet phase replicated")
+	verify(w.pets.pets.has(1) and w.pets.pets[1].cargo==3 and await until(func():return not w.pets.pets.has(1) or w.pets.pets[1].node.position.x>50,1.5) and w.pets.pets.has(1),"remote pet cargo and distant position replicated")
 	if not server and p.class_id==3:
 		verify(await until(func():return w.pets.at_workshop(p.peer_id)),"pet owner reaches moved workshop")
+		await wait(2.5) # every peer checks the pet before it is released
 		var data:={"id":1,"revision":w.pets.pets[1].revision};w.request_action("release_pet",data);w.request_action("release_pet",data)
 	verify(await until(func():return w.pets.pets.is_empty() and w.shared.stone==1003),"remote release frees slot and returns cargo once")
 	if server:
@@ -61,7 +64,7 @@ func run()->void:
 	var id:int=w.castle.perimeter.segments["1:2"].id
 	var original:Vector3=w.defenses[id].node.position
 	if server:
-		await wait(1.5);w.defenses[id].hp=123;room(4,0,"Courtyard");phase(105)
+		await wait(1.5);w.defenses[id].hp=123;room(maxi(4,int(w.castle.perimeter.bounds.y)+1),0,"Courtyard");phase(105)
 	verify(await until(func():return w.shared.crystal==105 and w.defenses.has(id) and w.defenses[id].node.position.x>original.x and w.defenses[id].hp==123),"moving wall position and damage replicate together")
 	if server:
 		await wait(1.5)

@@ -22,18 +22,62 @@ var boss_night:=0
 ## Fort 31: ranks of the five hearth boons, keyed by biome material. They only ever rise.
 var attune:Dictionary={}
 var bosses_defeated:=0
+# One crew decision. The casting can be found before the bell cracks.
+enum Bell { DORMANT, BROKEN, CASTING, RESTORED, SALVAGED }
+var bell:=Bell.DORMANT
+var bell_visual:Node3D
+var bell_side:=0
+var casting_found:=false
+
+func find_casting()->void:
+	if casting_found:return
+	casting_found=true
+	if bell==Bell.BROKEN:bell=Bell.CASTING
+	event_revision+=1
+	update_bell()
+
+func bell_anchor()->Vector3:
+	return world.castle.rooms["0:0:0"].sign
+
+func resolve_bell(p:FortPlayer,restore:bool)->void:
+	if not world.multiplayer.is_server() or world.is_night or p.health<=0:return
+	if bell!=Bell.CASTING or p.position.distance_to(bell_anchor())>3.8:return
+	bell=Bell.RESTORED if restore else Bell.SALVAGED
+	if not restore:world.shared.wood+=24
+	event_revision+=1
+	update_bell()
+	world.broadcast("recv_fx",[bell_anchor()+Vector3.UP*2.8,Color("#ffc16d"),"BELL RESTORED" if restore else "+24 WOOD","deposit"])
+	world.broadcast("recv_notice",["Warning bell restored. Later assaults give eight seconds of warning." if restore else "Casting traded for 24 shared repair wood."])
+
+func update_bell()->void:
+	if not world.castle or bell==Bell.DORMANT:return
+	if not is_instance_valid(bell_visual):
+		bell_visual=FortArt.asset("beacon_bell")
+		world.add_child(bell_visual)
+		bell_visual.scale=Vector3.ONE*.83
+		# Continue the two sign posts into the bell frame. Both sit on the same deck.
+		for side in [-1,1]:
+			bell_visual.add_child(Visuals.box(Vector3(.19,1.6,.25),FortArt.DARK,Vector3(.66*side,-.8,.08)))
+		bell_visual.add_child(Visuals.box(Vector3(1.96,.16,.54),FortArt.TEAL,Vector3(0,-.08,0)))
+		bell_visual.add_child(Visuals.box(Vector3(2,.055,.57),FortArt.TRIM,Vector3(0,-.025,0)))
+		FortCastleArt.clear_chase_camera(bell_visual)
+	bell_visual.position=bell_anchor()+Vector3.UP*1.32
+	bell_visual.visible=bell!=Bell.SALVAGED
+	bell_visual.get_node("Restored").visible=bell==Bell.RESTORED
+
 const CACHE_POS:=Vector3(14,0,-14)
 
 func _init(w:FortWorld)->void:
 	world=w;rng.randomize();seed_value=rng.randi();configure(seed_value)
 func configure(value:int)->void:
 	seed_value=value;rng.seed=value;order=[0,1,2,3,4]
+	if world.director and not world.is_night and world.multiplayer.is_server():world.director.forecast()
 	for i in range(4,0,-1):
 		var j:=rng.randi_range(0,i);var old:=order[i];order[i]=order[j];order[j]=old
 	# The land depends on the seed; rebuild it at once rather than on the next frame.
 	if world and world.castle and world.hud:FortGround.ensure(world)
 func state()->Dictionary:
-	return {"seed":seed_value,"terrain_enabled":terrain_enabled,"event":event_name,"revision":event_revision,"time":event_time,"claimed":event_claimed,"boss_night":boss_night,"bosses_defeated":bosses_defeated,"attune":attune.duplicate()}
+	return {"bell":bell,"casting":casting_found,"bell_side":bell_side,"seed":seed_value,"terrain_enabled":terrain_enabled,"event":event_name,"revision":event_revision,"time":event_time,"claimed":event_claimed,"boss_night":boss_night,"bosses_defeated":bosses_defeated,"attune":attune.duplicate()}
 func receive(data:Dictionary)->void:
 	if data.is_empty():return
 	terrain_enabled=bool(data.get("terrain_enabled",true))
@@ -41,6 +85,11 @@ func receive(data:Dictionary)->void:
 	for kind in data.get("attune",{}):
 		if kind in GameData.RARE:attune[kind]=maxi(int(attune.get(kind,0)),clampi(int(data.attune[kind]),0,FortAttune.MAX_RANK))
 	if int(data.revision)<event_revision:return
+	var prior_bell:=bell
+	bell=clampi(int(data.get("bell",0)),0,Bell.SALVAGED)
+	bell_side=clampi(int(data.get("bell_side",0)),0,3)
+	casting_found=data.get("casting",false)
+	if prior_bell!=bell:update_bell()
 	event_revision=data.revision;event_name=data.event;event_time=data.time;event_claimed=data.claimed
 	boss_night=data.boss_night;bosses_defeated=data.bosses_defeated;event_visual()
 func biome(level:int)->Dictionary:return BIOMES[order[clampi(level-4,0,4)]]
@@ -133,6 +182,10 @@ static func hearth_cost(level:int)->Dictionary:
 	if level<=2:return FortFrontier.COSTS[level-1]
 	return {"wood":90+(level-2)*35,"stone":70+(level-2)*30,"crystal":18+(level-2)*8,"iron":30+(level-3)*25,"aether":12+(level-3)*12}
 func day_start()->void:
+	if bell==Bell.DORMANT:
+		bell=Bell.CASTING if casting_found or world.encounters.sites.get(101,{}).get("phase","")=="claimed" else Bell.BROKEN
+		bell_side=posmod(world.director.lane_base+1,4)
+		update_bell()
 	event_revision+=1;event_time=0;event_claimed=false;event_name=""
 	if world.wave>0 and rng.randf()<.55:event_name=["Bountiful Dawn","Supply Caravan","Warband Scouts"][rng.randi_range(0,2)]
 	if (world.wave+1)%10==0:world.broadcast("recv_notice",["DAY %d / A Colossus approaches tonight. Prepare heavy weapons!"%(world.wave+1)])
@@ -166,6 +219,7 @@ func interact(id:int)->bool:
 	for resource in GameData.BASIC:
 		var amount:=12 if resource in ["wood","stone"] else (4 if resource=="crystal" or world.hearth_level>=3 else 0)
 		world.shared[resource]+=amount
+		if resource=="crystal":world.credit_crystals(amount)
 		if amount>0:received[resource]=amount
 	world.broadcast("recv_loot",["Supply Caravan",received,[],{}])
 	world.broadcast("recv_full",[world.full_state()]);world.broadcast("recv_notice",["Caravan supplies delivered to the shared stockpile."]);event_visual();return true
@@ -179,7 +233,7 @@ func tick(delta:float)->void:
 		world.broadcast("recv_notice",["WAR BAND / Raiders approaching from the east!"])
 func boss_killed()->void:
 	bosses_defeated+=1;event_revision+=1
-	world.shared.iron+=25;world.shared.aether+=12;world.shared.crystal+=10
+	world.shared.iron+=25;world.shared.aether+=12;world.shared.crystal+=10;world.credit_crystals(10)
 	for p in world.players.values():
 		if "Runeblade" not in p.owned_weapons:
 			var owned:PackedStringArray=p.owned_weapons.duplicate();owned.append("Runeblade")

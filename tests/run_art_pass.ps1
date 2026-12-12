@@ -27,6 +27,9 @@ function Run-GodotCheck([string]$Name, [string[]]$Arguments, [int]$Timeout = 600
 }
 
 Run-GodotCheck 'art_import' @('--headless', '--editor', '--quit')
+Run-GodotCheck 'kiln36_test' @('--headless', '--script', 'res://tests/kiln36_test.gd', '--', '--fort-test')
+Run-GodotCheck 'interface35_test' @('--headless', '--script', 'res://tests/interface35_test.gd', '--', '--fort-test')
+Run-GodotCheck 'beacon35_test' @('--headless', '--script', 'res://tests/beacon35_test.gd', '--', '--fort-test')
 Run-GodotCheck 'wildlife33_test' @('--headless', '--script', 'res://tests/wildlife33_test.gd', '--', '--fort-test')
 Run-GodotCheck 'fort31_test' @('--headless', '--script', 'res://tests/fort31_test.gd', '--', '--fort-test')
 Run-GodotCheck 'terrain30_test' @('--headless', '--script', 'res://tests/terrain30_test.gd', '--', '--fort-test')
@@ -50,6 +53,8 @@ foreach ($test in @('asset_test', 'gameplay_test', 'raid_test', 'world_test', 'p
     Run-GodotCheck $test @('--headless', '--script', "res://tests/$test.gd", '--', '--fort-test')
 }
 if ($Render) {
+	Run-GodotCheck 'kiln36_render' @('--script', 'res://tests/kiln36_test.gd', '--', '--fort-test')
+	Run-GodotCheck 'kiln36_gallery' @('--script', 'res://tests/kiln36_review.gd', '--', '--fort-test', '--all-roles')
 	Run-GodotCheck 'audio30_review' @('--audio-driver', 'Dummy', '--script', 'res://tests/audio30_review.gd', '--', '--fort-test')
 	foreach ($review in @('wildlife33_review','sky32_review','terrain30_review','fort26_test','heroes26_review','enemies26_review','vista26_review','pets26_review','towers_review','improvements25_review')) { Run-GodotCheck ($review + '_render') @('--script', "res://tests/$review.gd", '--', '--fort-test') }
 	Run-GodotCheck 'gate24_render' @('--script', 'res://tests/gate24_test.gd', '--', '--fort-test')

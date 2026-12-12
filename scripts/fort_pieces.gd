@@ -217,7 +217,7 @@ func reason(kind:String,k:int,t:int)->String:
 	var blueprint:Dictionary=castle_room(roundi(pos.x/CELL),roundi(pos.z/CELL),level)
 	if not blueprint.is_empty() and not blueprint.complete and slot in [DECK,FILL]:return "Finish or cancel the castle blueprint here first"
 	if level==0 and slot!=DECK:
-		if Vector2(pos.x,pos.z).length()<3.3 or pos.distance_to(Vector3(4.6,FortCastle.BASE,0))<2.4 or pos.distance_to(Vector3(-4.6,FortCastle.BASE,0))<2.4 or pos.distance_to(FortHearthGrowth.workshop(world))<2.4:return "Keep the hearth, stockpile and workshop clear"
+		if Vector2(pos.x,pos.z).length()<3.3 or pos.distance_to(FortHearthGrowth.STOCKPILE)<2.4 or pos.distance_to(FortHearthGrowth.FORGE)<2.4 or pos.distance_to(FortHearthGrowth.workshop(world))<2.4:return "Keep the hearth, stockpile and workshop clear"
 	match str(spec.slot):
 		"deck":
 			if castle_deck(ix,iz,level):return "The castle floor is already here. Build straight onto it."
@@ -383,7 +383,7 @@ func recv_piece(k:int,kind:String,t:int,hp:float)->void:
 	for s in slots(kind,k,t):occupied[s]=k
 	if KINDS[kind].get("door",false):doors.append(k)
 	if KINDS[kind].get("ground",false):ground_revision+=1
-	spans_dirty=true;world.navigation_revision+=1
+	spans_dirty=true;world.nav_changed(place(k),4.5)
 	if KINDS[kind].get("roof",false):reskin_around(k)
 
 func recv_piece_gone(k:int,notice:String)->void:
@@ -396,7 +396,7 @@ func recv_piece_gone(k:int,notice:String)->void:
 	if marked==k:marked=-1
 	d.node.queue_free();pieces.erase(k)
 	if KINDS[d.kind].get("ground",false):ground_revision+=1
-	spans_dirty=true;world.navigation_revision+=1
+	spans_dirty=true;world.nav_changed(place(k),4.5)
 	if KINDS[d.kind].get("roof",false):reskin_around(k)
 
 ## Map positions of every foundation: the terrain is cut level under each one.
@@ -578,7 +578,16 @@ func make(kind:String,k:int,t:int,solid:bool)->Node3D:
 		var fit:=gable_variant(k);variant=str(fit[0])
 		if int(fit[1])>=0:t=int(fit[1])
 	node.rotation.y=yaw(k,t)
-	var art:=FortArt.asset("piece_"+kind.to_lower()+("" if variant=="" else "_"+variant))
+	var asset_key:="piece_"+kind.to_lower()+("" if variant=="" else "_"+variant)
+	# The two original lookout caps keep their piece IDs, support rules and collision.
+	var lookout:=k in [key(FILL,2,-2,1),key(FILL,-2,-2,1)]
+	if kind=="ThatchCap" and lookout:asset_key="kiln_roof"
+	if kind=="WoodWall":asset_key="kiln_wall"
+	if kind=="WoodWindow":asset_key="kiln_window"
+	if kind=="StoneWall":asset_key="kiln_stone_wall"
+	if kind=="StoneSlit":asset_key="kiln_stone_window"
+	if kind=="BannerPole":asset_key="beacon_standard"
+	var art:=FortArt.asset(asset_key)
 	if art:art.name="Art";node.add_child(art)
 	else:fallback(node,spec,variant)
 	if solid:
@@ -657,7 +666,7 @@ func tick(delta:float)->void:
 			d.shut=shut
 			var body:Node=d.node.get_node_or_null("DoorBody")
 			if body:(body.get_child(0) as CollisionShape3D).set_deferred("disabled",not shut)
-			if world.multiplayer.is_server():world.navigation_revision+=1
+			if world.multiplayer.is_server():world.nav_changed(place(k),4.5)
 	if not world.multiplayer.is_server() or world.ended:return
 	drop_clock-=delta
 	if drop_clock<=0:drop_clock=.3;tick_drops()

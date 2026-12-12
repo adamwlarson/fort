@@ -13,22 +13,33 @@ var selected:=""
 var required:=""
 var marker:Label3D
 var zoom:=1.0
+var expanded:=false
 var pan:=Vector2.ZERO
-const COLORS:={"finished":Color("#486e69"),"project":Color("#9a743d"),"ready":Color("#397b51"),"locked":Color("#754e50")}
+const Blueprint:=preload("res://scripts/fort_blueprint.gd")
+var hovered:=""
 
 func _ready()->void:
-	name="CastleFloorPlan";position=Vector2(650,295);size=Vector2(600,380);theme=FortInterface.theme()
-	var style:=FortInterface.frame(true);style.set_content_margin_all(12);add_theme_stylebox_override("panel",style)
+	name="CastleFloorPlan";position=Vector2(665,346);size=Vector2(600,352);theme=FortInterface.theme()
+	FortInterface.panel(self,17)
 	var stack:=VBoxContainer.new();add_child(stack)
 	var row:=HBoxContainer.new();stack.add_child(row)
 	floors=OptionButton.new();floors.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.add_child(floors)
 	for i in 8:floors.add_item("STOREY %d%s"%[i+1," / GROUND" if i==0 else ""])
 	floors.item_selected.connect(func(i):floor_index=i;zoom=1;pan=Vector2.ZERO;refresh())
 	var locate:=Button.new();locate.text="Your sign";row.add_child(locate);locate.pressed.connect(func():select_room(menu.anchor))
-	map=Control.new();map.custom_minimum_size=Vector2(560,160);map.clip_contents=true;map.mouse_filter=Control.MOUSE_FILTER_STOP;stack.add_child(map)
+	var expand:=Button.new();expand.text="Expand map";row.add_child(expand)
+	expand.pressed.connect(func():
+		expanded=not expanded
+		expand.text="Shrink map" if expanded else "Expand map"
+		position.y=112 if expanded else 346
+		map.custom_minimum_size.y=355 if expanded else 126
+		size.y=590 if expanded else 352
+		refresh())
+	map=Control.new();map.custom_minimum_size=Vector2(560,126);map.clip_contents=true;map.mouse_filter=Control.MOUSE_FILTER_STOP;stack.add_child(map)
+	map.mouse_exited.connect(func():hovered="";map.queue_redraw())
 	map.draw.connect(draw_map);map.gui_input.connect(map_input)
-	var legend:=Label.new();legend.text="Green + ready / red + locked / gold work / wheel zoom / middle-drag";legend.add_theme_font_size_override("font_size",12);stack.add_child(legend)
-	caption=Label.new();caption.custom_minimum_size=Vector2(560,54);caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;caption.max_lines_visible=2;caption.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;caption.add_theme_font_size_override("font_size",14);stack.add_child(caption)
+	var legend:=Label.new();legend.text="Green + to build     ·     Red lock     ·     Gold project     ·     Scroll to zoom, middle-drag to pan";legend.add_theme_font_size_override("font_size",12);stack.add_child(legend)
+	caption=Label.new();caption.custom_minimum_size=Vector2(550,48);caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;caption.max_lines_visible=3;caption.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;caption.add_theme_font_size_override("font_size",13);stack.add_child(caption)
 	support=Button.new();support.text="SHOW REQUIRED SUPPORT BELOW";stack.add_child(support);support.pressed.connect(show_support)
 	var locate_sign:=Button.new();locate_sign.text="MARK SELECTED ROOM'S SIGN & RETURN TO PLAY";stack.add_child(locate_sign);locate_sign.pressed.connect(mark_sign)
 
@@ -53,7 +64,7 @@ func refresh()->void:
 	if required!="" and not cells.has(required):
 		var xyz:=required.split(":")
 		if int(xyz[2])==floor_index:cells[required]={"room":false,"data":{"x":int(xyz[0]),"z":int(xyz[1]),"floor":floor_index},"status":"context","from":"","reason":"A supporting room is needed here. Expand toward this cell from a connected room on this floor."}
-	caption.text="GREEN + available  /  RED + locked  /  GOLD building\nClick a room or + to inspect. White outline: selected; gold: your sign."
+	caption.text="Select a room or an expansion site.\nIvory marks the selection. Gold marks your sign."
 	if selected!="" and cells.has(selected):
 		var cell:Dictionary=cells[selected]
 		caption.text=("%s / grid (%d, %d)"%[str(cell.data.get("kind","Expansion")),cell.data.x,cell.data.z])+"\n"+(cell.get("reason","") if not cell.room else ("Completed room" if cell.status=="finished" else "Unfinished project / HOLD E at its sign"))
@@ -72,33 +83,34 @@ func missing_support()->String:
 	return ""
 
 func draw_map()->void:
-	regions.clear();map.draw_rect(Rect2(Vector2.ZERO,map.size),Color("#10272b"))
+	regions.clear()
 	if cells.is_empty():return
 	var lo:=Vector2i(0,0);var hi:=Vector2i(0,0)
 	for cell in cells.values():lo=lo.min(Vector2i(cell.data.x,cell.data.z));hi=hi.max(Vector2i(cell.data.x,cell.data.z))
 	var span:=hi-lo+Vector2i.ONE
-	var scale:=minf(48,minf((map.size.x-12)/span.x,(map.size.y-12)/span.y))*zoom
+	var scale:=minf(94 if expanded else 48,minf((map.size.x-12)/span.x,(map.size.y-12)/span.y))*zoom
 	var origin:=(map.size-Vector2(span)*scale)*.5+pan
-	var font:=ThemeDB.fallback_font
+	Blueprint.grid(map,origin,scale)
 	for key in cells:
 		var cell:Dictionary=cells[key];var rect:=Rect2(origin+Vector2(Vector2i(cell.data.x,cell.data.z)-lo)*scale,Vector2.ONE*scale).grow(-2)
-		regions[key]=rect;map.draw_rect(rect,COLORS.get(cell.status,Color("#253b40")))
-		if key==menu.anchor:map.draw_rect(rect,FortInterface.GOLD,false,2)
-		if key==selected or key==required:map.draw_rect(rect.grow(1),Color("#ff987a") if key==required else Color("#f2ddd0"),false,2)
-		var symbol:="+" if cell.status in ["ready","locked"] else ("?" if cell.status=="context" else ("K" if cell.data.kind=="Keep" else ("S" if cell.data.kind=="Stairs" else str(cell.data.kind).left(1))))
-		if scale>=20:map.draw_string(font,rect.position+Vector2(6,rect.size.y*.65),symbol,HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("#eee3c7"))
-		if cell.status=="project":
-			var progress:float=clampf(float(cell.data.work)/maxf(1,float(cell.data.total)),0,1)
-			map.draw_rect(Rect2(rect.position+Vector2(0,rect.size.y-4),Vector2(rect.size.x*progress,4)),FortInterface.GOLD)
+		regions[key]=rect
+		if rect.intersects(Rect2(Vector2.ZERO,map.size)):
+			Blueprint.tile(map,rect,cell,key==selected,key==menu.anchor,key==required,key==hovered)
 
 func map_input(event:InputEvent)->void:
 	if event is InputEventMouseMotion and event.button_mask&MOUSE_BUTTON_MASK_MIDDLE:pan+=event.relative;map.queue_redraw();accept_event();return
 	if event is InputEventMouseMotion:
+		var before:=hovered
+		hovered=""
 		map.tooltip_text=""
 		for key in regions:
 			if regions[key].has_point(event.position):
+				hovered=key
 				var cell:Dictionary=cells[key];var r:Dictionary=cell.data
 				map.tooltip_text="%s / storey %d / grid (%d, %d)\n%s"%[FortCastle.TYPES.get(r.get("kind",""),{}).get("name",r.get("kind","Expansion")),int(r.floor)+1,r.x,r.z,cell.get("reason",cell.status)];break
+		if before!=hovered:
+			map.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND if hovered!="" else Control.CURSOR_ARROW
+			map.queue_redraw()
 	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 		zoom=clampf(zoom*(1.3 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1/1.3),1,12);map.queue_redraw();accept_event();return
 	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:

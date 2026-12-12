@@ -209,6 +209,7 @@ func interact(player_id:int) -> bool:
 	if site.phase!="cleared":
 		world.personal(player_id,"Treasure already claimed." if site.phase=="claimed" else "Defeat this site's guardians first.");return true
 	site.phase="claimed";site.seen=true;site.return_wave=world.wave+2;revision+=1
+	if id==101:world.expedition.find_casting()
 	var tier:int=site.spec.tier;var rare:bool=site.spec.type=="dragon"
 	var received:Dictionary={};var new_items:Array=[]
 	for resource in GameData.RESOURCES:
@@ -218,6 +219,7 @@ func interact(player_id:int) -> bool:
 		if resource in GameData.RARE and (tier<4 or world.expedition.rare(tier-3)!=resource):continue
 		var amount:=int((12+tier*3 if resource in ["wood","stone"] else 3+tier)*(2 if rare else 1))
 		world.shared[resource]+=amount;received[resource]=amount
+		if resource=="crystal":world.credit_crystals(amount)
 	var weapon:=""
 	if rare:weapon="Greatmaul" if tier<=4 else ("Runestaff" if tier<=6 else "Runeblade")
 	elif site.spec.type=="ruins" and tier>=2:weapon="Warpick" if tier<=3 else "Longrifle"

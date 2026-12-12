@@ -33,10 +33,11 @@ static func trade(w:FortWorld,id:int,k:String,resource:String,sell:bool,revision
 		w.shared.gold-=payment;w.shared[resource]+=amount
 	w.castle.changed();w.broadcast("recv_full",[w.full_state()])
 func _ready()->void:
-	name="MerchantTrade";position=Vector2(350,125);size=Vector2(580,450);theme=FortInterface.theme()
+	name="MerchantTrade";position=Vector2(314,116);size=Vector2(652,488);theme=FortInterface.theme();FortInterface.panel(self,26)
 	var stack:=VBoxContainer.new();stack.add_theme_constant_override("separation",12);add_child(stack)
+	var heading:=Label.new();heading.text="Trading hall";FortInterface.heading(heading);stack.add_child(heading)
 	title=Label.new();title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;title.custom_minimum_size=Vector2(550,80);stack.add_child(title)
-	rows=VBoxContainer.new();stack.add_child(rows)
+	rows=VBoxContainer.new();rows.add_theme_constant_override("separation",10);stack.add_child(rows)
 	var back:=Button.new();back.text="LEAVE TRADER / ESC";back.pressed.connect(close_panel);stack.add_child(back);hide()
 func open_panel(k:String)->void:
 	target=k;world.menu_open=true;stamp="";show();Input.mouse_mode=Input.MOUSE_MODE_VISIBLE;refresh()
@@ -50,13 +51,17 @@ func refresh()->void:
 	var next:=str([world.castle.revision,world.wave,world.shared])
 	if stamp==next:return
 	stamp=next
-	title.text="MERCHANT / SHARED GOLD: %d\nToday's sale: %s at 25%% off. Sell or buy 5 at a time.\nPrices include this hall's upgrade discount."%[int(world.shared.get("gold",0)),GameData.RESOURCES[posmod(world.wave,5)].capitalize()]
+	title.text="CREW GOLD     %d\nToday's sale: %s at 25%% off. Sell or buy 5 at a time.\nPrices include this hall's upgrade discount."%[int(world.shared.get("gold",0)),GameData.RESOURCES[posmod(world.wave,5)].capitalize()]
 	for child in rows.get_children():rows.remove_child(child);child.queue_free()
 	for resource in GameData.BASIC:
 		var row:=HBoxContainer.new();rows.add_child(row)
-		var text:=Label.new();text.text="%s  %d"%[FortGlyphs.g(resource),int(world.shared.get(resource,0))];text.custom_minimum_size.x=170;row.add_child(text)
+		var text:=Label.new();text.text="%s   %s    %d"%[FortGlyphs.g(resource),GameData.resource_name(resource),int(world.shared.get(resource,0))];text.custom_minimum_size.x=225;text.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;row.add_child(text)
 		for sell in [true,false]:
-			var b:=Button.new();b.text=("Sell 5 / +%d gold"%(5*int(SELL[resource]))) if sell else "Buy 5 / %d gold"%(5*price(world,target,resource));row.add_child(b)
+			var b:=Button.new();b.custom_minimum_size.y=40;b.size_flags_horizontal=Control.SIZE_EXPAND_FILL;b.text=("Sell 5 / +%d gold"%(5*int(SELL[resource]))) if sell else "Buy 5 / %d gold"%(5*price(world,target,resource));row.add_child(b)
 			b.disabled=(resource=="iron" and world.hearth_level<2) or (resource=="aether" and world.hearth_level<3)
+			if not b.disabled:
+				var short:=5-int(world.shared.get(resource,0)) if sell else 5*price(world,target,resource)-int(world.shared.get("gold",0))
+				b.disabled=short>0
+				if b.disabled:b.tooltip_text="Need %d more %s."%[short,resource if sell else "gold"]
 			var day:=world.wave;var revision:=world.castle.revision
 			b.pressed.connect(func():world.request_action("merchant_trade",{"key":target,"resource":resource,"sell":sell,"revision":revision,"day":day}))

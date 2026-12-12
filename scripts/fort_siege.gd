@@ -33,6 +33,8 @@ static func route(world:FortWorld,e:Dictionary,goal:Vector3)->Vector3:
 	var hit:=FortGround.sight(world.get_world_3d().direct_space_state,pos+Vector3.UP*.7,goal+Vector3.UP*.7)
 	if hit.is_empty():return FortNavigation.direction(world,e.node,e,goal) if not clear(world,pos,goal) else (goal-pos).normalized()
 	var blocker:=obstacle_id(hit.collider)
+	# A wall that fell this instant still has its collider for a frame or two.
+	if not world.defenses.has(blocker):blocker=-1
 	if blocker<0:
 		e.route_until=0.0
 		return FortNavigation.direction(world,e.node,e,goal)

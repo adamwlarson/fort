@@ -19,7 +19,9 @@ void vertex(){
     NORMAL=vec3(0.0,1.0,0.0);
 }
 void fragment(){
-    ALBEDO=COLOR.rgb*mix(.60,1.12,clamp(blade_height,0.0,1.0));
+    float tip=clamp(blade_height,0.0,1.0);
+    ALBEDO=COLOR.rgb*mix(vec3(.42,.53,.48),vec3(.99,1.,.76),tip);
+    EMISSION=COLOR.rgb*tip*.065;
     ROUGHNESS=1.0;
     BACKLIGHT=COLOR.rgb*.16;
 }

@@ -15,17 +15,18 @@ func expand(level:int)->void:
 		built_level+=1
 		_build_ring(built_level)
 	_rebuild_ward()
-	# Additional runestones make the hearth itself visibly grow in power.
+	# Four flush turquoise inlays per ward. They follow the compass without
+	# forming a stack of stones in the dodge lane around the brazier.
 	for i in (level-1)*4:
 		if has_node("HearthRune%d"%i):continue
-		var rune:=FortArt.asset("waystone")
-		# Hearth upgrade trim is decoration, not a ring of movement obstacles.
-		for body in rune.find_children("*","StaticBody3D",true,false):body.collision_layer=0;body.collision_mask=0
+		var step:=i/4
+		var angle:=PI*.25+i*PI*.5+(step-3)*.153
+		var rune:=Visuals.box(Vector3(.182,.024,.182),Color("#5bd7c7") if step<4 else Color("#ffbd54"))
 		rune.name="HearthRune%d"%i
-		var angle:=PI/4+i*TAU/8
-		rune.position=Vector3(sin(angle)*2.5,0,cos(angle)*2.5)
-		rune.position.y=int(i/8)*.5
-		rune.scale=Vector3.ONE*0.36
+		rune.rotation.y=angle+PI*.25
+		rune.position=Vector3(sin(angle)*2.76,FortCastle.BASE+.021,cos(angle)*2.76)
+		rune.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		(rune.material_override as StandardMaterial3D).shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 		add_child(rune)
 
 func _rebuild_ward()->void:

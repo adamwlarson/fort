@@ -46,7 +46,8 @@ func tick()->void:
 	for shell in shells.duplicate():
 		if world.clock<shell.at:continue
 		shells.erase(shell)
-		for enemy_id in world.enemies.keys():
+		for enemy_id in world.enemies_near(shell.pos,4.8):
+			if not world.enemies.has(enemy_id):continue
 			var enemy:Dictionary=world.enemies[enemy_id]
 			if enemy.node.position.distance_to(shell.pos)<4.8:
 				enemy.slow=3.5;world._damage_enemy(enemy_id,shell.damage,Vector3.ZERO,"tower_damage")
@@ -104,6 +105,7 @@ func interact(player_id:int)->bool:
 	var received:Dictionary={};var new_items:Array=[]
 	if reward=="Supplies":
 		for kind in ["wood","stone","crystal"]:world.shared[kind]=int(world.shared.get(kind,0))+8
+		world.credit_crystals(8)
 		for kind in ["wood","stone","crystal"]:received[kind]=8
 		if SITES[id].tier>=2:world.shared.iron=int(world.shared.get("iron",0))+8
 		if SITES[id].tier>=3:world.shared.aether=int(world.shared.get("aether",0))+6
@@ -232,8 +234,8 @@ func tick_advanced(d:Dictionary)->void:
 		var hit:Array=[];var source:=origin
 		for bounce in 3:
 			var next:=-1;var distance:float=radius if bounce==0 else 6.0
-			for id in world.enemies:
-				if id in hit:continue
+			for id in world.enemies_near(source,distance):
+				if id in hit or not world.enemies.has(id):continue
 				var pos:Vector3=world.enemies[id].node.position+Vector3.UP
 				if source.distance_to(pos)<distance:next=id;distance=source.distance_to(pos)
 			if next<0:break

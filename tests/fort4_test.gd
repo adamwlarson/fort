@@ -71,8 +71,13 @@ func run()->void:
 	check(w.enemies[902].node.position.z<start.z-0.7,"runner ignores nearby bait and moves toward hearth")
 	p.position=Vector3(35,0,35)
 	var hp:=w.fort_health
-	for i in 180:w._simulate_enemies(1.0/60);await physics_frame
-	check(w.fort_health<hp,"flying enemy descends and damages hearth")
+	# The world is paused for this fixture. Advance the same clock as the dive telegraph.
+	for i in 180:
+		w.clock+=1.0/60
+		w._simulate_enemies(1.0/60)
+		await physics_frame
+		if w.fort_health<hp:break
+	check(w.fort_health<hp and w.enemies[901].attack>0,"flying enemy descends and damages hearth")
 	w.enemies[901].node.position=Vector3(30,3.8,30);w.enemies[901].stun=100
 	p.position=Vector3(30,0,32)
 	w._resolve_hit(1,Vector3.FORWARD,"Axe")

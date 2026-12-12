@@ -12,6 +12,7 @@ const FILES:={
 	"deposit":["deposit_1"],"ability":["ability_1"],"swing":["swing_1"],"shot":["ballista_1"],"crossbow":["crossbow_1"],
 	"night":["raid_horn_1"],"dawn":["dawn_1"],"arc":["arc_1"],"frost_shell":["frost_1"],"fuse":["fuse_1"],"blast":["blast_1"],
 	"gate_move":["gate_move_1"],"gate_stop":["gate_stop_1"],"mend":["heal_1"],"heal":["heal_1"],
+	"hoof":["hoof_1"],"hoof_pair":["hoof_2"],
 	"step_grass":["step_grass_1","step_grass_2"],"step_stone":["step_stone_1","step_stone_2"],
 	"splash_step":["splash_step_1","splash_step_2"],"splash_big":["splash_big_1"],"tree_fall":["tree_fall_1"],
 	"enemy_hurt":["enemy_hurt_1"],"enemy_die":["enemy_die_1"],"brute_roar":["brute_roar_1"],"dragon_roar":["dragon_roar_1"],

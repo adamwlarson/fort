@@ -22,13 +22,15 @@ var visuals:Dictionary={}
 var menu:FortCastleMenu
 var research:PackedStringArray=[]
 var next_tick:=0.0
+# Server-only rhythm for each construction site. Never part of a checkpoint.
+var strokes:Dictionary={}
 var cleared_scenery:Dictionary={}
 var perimeter:Dictionary={}
 var razed:Dictionary={}
 
 func _init(w:FortWorld)->void:
 	world=w;root=Node3D.new();root.name="CastleWings";world.add_child(root)
-	rooms["0:0:0"]={"x":0,"z":0,"floor":0,"kind":"Keep","complete":true,"funded":{},"work":0.0,"total":0.0,"sign":Vector3(0,BASE,7),"walls":[],"task":"","resource":"wood"}
+	rooms["0:0:0"]={"x":0,"z":0,"floor":0,"kind":"Keep","complete":true,"funded":{},"work":0.0,"total":0.0,"sign":Vector3(3.0,BASE,7),"walls":[],"task":"","resource":"wood"}
 	menu=FortCastleMenu.new();menu.castle=self;world.add_child(menu)
 static func key(x:int,z:int,floor:int)->String:return "%d:%d:%d"%[x,z,floor]
 static func position(r:Dictionary)->Vector3:return Vector3(int(r.x)*CELL,BASE+int(r.floor)*HEIGHT,int(r.z)*CELL)
@@ -155,12 +157,22 @@ func work(id:int,k:String)->void:
 		var reason:=FortCastleRemodel.reason(self,k,r.get("remodel_kind",""),id)
 		if reason!="":world.personal(id,reason);return
 	if needs_supplies(r):fund(id,k,true,revision,true);return
-	r.work=minf(r.total,r.work+(2 if world.players[id].role_id==2 else 1)*FortBalance.work_multiplier(world.players.size())*work_multiplier())
+	var effort:float=(2 if world.players[id].role_id==2 else 1)*FortBalance.work_multiplier(world.players.size())*work_multiplier()
+	var site:Dictionary=strokes.get(k,{})
+	var chain:=int(site.get("count",0))+1 if r.work>0 and world.clock-float(site.get("at",-10.))<=1.38 else 1
+	var accent:=chain%4==0
+	strokes[k]={"at":world.clock,"count":chain}
+	r.work=minf(r.total,r.work+effort*(2. if accent else 1.))
 	FortStats.award(world,id,3)
-	world.broadcast("recv_action",[id,"construct",r.sign]);world.broadcast("recv_fx",[r.sign+Vector3.UP,Color("#d9bd81"),"","construction"])
+	world.broadcast("recv_action",[id,"construct",r.sign])
+	if accent and r.work<r.total:
+		world.broadcast("recv_fx",[r.sign+Vector3.UP,Color("#69ede2"),"DOUBLE STROKE","build"])
+	else:world.broadcast("recv_fx",[r.sign+Vector3.UP,Color("#d9bd81"),"","construction"])
 	if r.work>=r.total:
 		var blocked:=FortCastleFeatures.completion_reason(self,r)
 		if blocked!="":world.personal(id,blocked);return
+		strokes.erase(k)
+		if r.task!="dismantle":world.broadcast("recv_fx",[position(r),Color("#ffc469"),"","crown_complete"])
 		if r.task in ["remodel","dismantle"]:FortCastleRemodel.finish(self,k);changed();return
 		if FortCastleFeatures.finish(self,r):pass
 		elif r.task=="walls":finish_walls(r)
@@ -194,6 +206,7 @@ func cancel(id:int,k:String,expected:int)->void:
 	if expected!=revision or not authorized(id,k) or rooms[k].task=="":return
 	var r:Dictionary=rooms[k];var unused:=1.0-float(r.work)/maxf(1,r.total)
 	for kind in r.funded:world.shared[kind]=int(world.shared.get(kind,0))+floori(int(r.funded[kind])*unused)
+	strokes.erase(k)
 	if not r.complete:rooms.erase(k)
 	else:r.task="";r.funded={};r.work=0;r.total=0;r.erase("remodel_kind")
 	changed()
@@ -331,7 +344,10 @@ func rebuild()->void:
 	for k in visuals.keys():
 		if not rooms.has(k):visuals[k].queue_free();visuals.erase(k)
 	for k in rooms:
-		var r:Dictionary=rooms[k];var stamp:=str([r.complete,r.kind,r.task,int(r.work/8),r.walls,r.get("level",1),FortCastleFeatures.healthy(r),rooms.get(key(r.x,r.z,r.floor-1),{}).get("kind","")])
+		var r:Dictionary=rooms[k]
+		var mask:=FortCastleArt.Crown.plan(self,r)
+		var step:=FortCastleArt.Crown.stage(self,r)
+		var stamp:=str([r.complete,r.kind,r.task,step,mask,world.hearth_level if r.kind=="Keep" else 0,r.walls,r.get("level",1),FortCastleFeatures.healthy(r),rooms.get(key(r.x,r.z,r.floor-1),{}).get("kind","")])
 		for id in r.walls:
 			if world.defenses.has(id) and world.defenses[id].kind=="MetalWall" and not world.defenses[id].node.has_meta("castle_skin"):
 				FortArt.replace_meshes(world.defenses[id].node,"castle_wall");world.defenses[id].node.set_meta("castle_skin",true)
@@ -339,8 +355,17 @@ func rebuild()->void:
 				world.defenses[id].node.scale=Vector3(1.44,HEIGHT/2.1,1.0)
 		if visuals.has(k) and visuals[k].get_meta("stamp","")==stamp:
 			FortCastleArt.update_sign(visuals[k],r,self);continue
+		var before:=int(visuals[k].get_meta("stage",-1)) if visuals.has(k) else -1
 		if visuals.has(k):root.remove_child(visuals[k]);visuals[k].queue_free()
-		var node:=FortCastleArt.room(self,r);node.set_meta("stamp",stamp);root.add_child(node);visuals[k]=node
+		var node:=FortCastleArt.room(self,r,mask)
+		node.set_meta("stamp",stamp)
+		node.set_meta("stage",step)
+		root.add_child(node)
+		visuals[k]=node
+		if before>=0 and step>before and node.has_node("Scaffolding"):
+			FortCastleArt.Crown.reveal(node.get_node("Scaffolding"))
+		elif before>0 and step==-1 and node.has_node("Guildwork"):
+			FortCastleArt.Crown.reveal(node.get_node("Guildwork"))
 		FortCastleArt.update_sign(node,r,self)
 	FortFarms.rebuild(self)
 func prompt(p:FortPlayer)->String:

@@ -91,7 +91,7 @@ func request(player_id:int,id:int,revision:int,auto_value:Variant=null)->void:
 		if close and occupied(d):
 			d.gate_blocked=true;d.gate_sequence=int(d.get("gate_sequence",0))+1;world.personal(player_id,"Passage occupied. Move clear before closing the gate.");return
 		d.gate_manual_until=world.clock+5;d.gate_target=0.0 if close else 1.0;d.gate_blocked=false;d.gate_revision=int(d.get("gate_revision",0))+1
-		world.navigation_revision+=1
+		world.nav_changed(d.node.position)
 	d.gate_sequence=int(d.get("gate_sequence",0))+1
 	world.broadcast("recv_full",[world.full_state()])
 func tick(delta:float)->void:
@@ -116,7 +116,7 @@ func tick(delta:float)->void:
 			if float(d.get("gate_target",1))<=0 and float(d.get("gate_open",1))>0 and occupied(d):
 				d.gate_target=1.0;d.gate_blocked=true;d.gate_revision=int(d.get("gate_revision",0))+1
 			d.gate_open=move_toward(float(d.get("gate_open",1)),float(d.get("gate_target",1)),delta*.48)
-			if was!=passable(d):world.navigation_revision+=1
+			if was!=passable(d):world.nav_changed(d.node.position)
 			if state(d)!=before:d.gate_sequence=int(d.get("gate_sequence",0))+1
 		# Predict only the visual fraction between snapshots. The server still
 		# decides occupancy, target and revision; never predict a completed close.

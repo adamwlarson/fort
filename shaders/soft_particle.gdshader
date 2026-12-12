@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never;
 
 uniform bool flame = false;
+uniform float opacity = 1.0;
 
 void vertex() {
 	// Face the camera, preserving per-particle size. No external textures needed.
@@ -17,12 +18,12 @@ void fragment() {
 	float mask;
 	if (flame) {
 		float height = 1.0 - UV.y;
-		float sway = sin(TIME * 5.0 + height * 5.0 + MODEL_MATRIX[3].x * 4.0) * 0.16 * height;
-		float width = mix(0.78, 0.04, height);
-		mask = (1.0 - smoothstep(width * 0.6, width, abs(p.x - sway))) * smoothstep(0.0, 0.18, UV.y) * smoothstep(0.0, 0.16, height);
+		float sway = sin(TIME * 4.5 - height * 6.0 + MODEL_MATRIX[3].x * 2.8) * 0.32 * height + sin(TIME * 2.3 + MODEL_MATRIX[3].z * 5.0) * height * height * .34;
+		float width = (.09 + .73 * pow(1.0-height,1.4)) * (.90 + .19 * sin(7.5 * height));
+		mask = (1.0 - smoothstep(width * 0.37, width, abs(p.x - sway))) * smoothstep(0.0, 0.18, UV.y) * smoothstep(0.0, 0.16, height);
 	} else {
 		mask = pow(max(0.0, 1.0 - dot(p,p)), 2.0);
 	}
 	ALBEDO = COLOR.rgb;
-	ALPHA = mask * COLOR.a;
+	ALPHA = mask * COLOR.a * opacity;
 }

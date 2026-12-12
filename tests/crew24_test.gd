@@ -38,7 +38,7 @@ func run()->void:
 	for count in range(1,9):
 		budgets.append(FortBalance.budget(10,4,count))
 		if count>1:check(budgets[-1]>budgets[-2],"raid budget increases for crew %d"%count)
-		check(FortBalance.active_cap(30,count)<=100 and FortBalance.fronts(30,count)<=4,"crew %d keeps bounded active enemies and real map fronts"%count)
+		check(FortBalance.active_cap(30,count)<=FortBalance.ACTIVE_LIMIT and FortBalance.fronts(30,count)<=4,"crew %d keeps bounded active enemies and real map fronts"%count)
 	check(is_equal_approx(FortBalance.camp(3,8).boss_hp/FortBalance.camp(3,4).boss_hp,3.1/1.7),"eight-player camp boss scaling extends existing curve")
 	check(FortBalance.colossus_multiplier(8)>FortBalance.colossus_multiplier(4) and FortBalance.wilderness_multiplier(8)>FortBalance.wilderness_multiplier(4),"large crews also scale colossi and wilderness encounters")
 	w.wave=8;w.is_night=true;w.director.start();check(w.director.crew==8 and w.director.lane_count()==4,"raid director recognizes eight live or downed players")

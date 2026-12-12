@@ -2,7 +2,7 @@ extends Node
 
 const WorldScript = preload("res://scripts/world.gd")
 const InternetScript = preload("res://scripts/fort_internet.gd")
-const BUILD_VERSION := "33"
+const BUILD_VERSION := GameData.VERSION
 
 var menu:Control
 var status_label:Label
@@ -10,6 +10,8 @@ var address_edit:LineEdit
 var name_edit:LineEdit
 var class_picker:OptionButton
 var class_description:Label
+var hero_name:Label
+var entry_screen:Control
 var world:Node
 ## Title, day and night music. Lives here so it carries across the menu and the game.
 var music:FortMusic
@@ -20,6 +22,7 @@ var preview_holder: Node3D
 var preview_dwarf: Node3D
 var port_edit: SpinBox
 var connection_buttons: HBoxContainer
+var network_options:Button
 var cancel_connection: Button
 var lobby: PanelContainer
 var lobby_roster: GridContainer
@@ -50,7 +53,7 @@ func _ready() -> void:
 	internet.changed.connect(_refresh_internet)
 	# Every game RPC goes through the host; no peer-to-peer relay is needed.
 	multiplayer.server_relay = false
-	get_window().title = "FORT — Hold the Hearth"
+	get_window().title = "FORT — Crown of the Vale"
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
@@ -101,66 +104,126 @@ func _build_menu() -> void:
 	menu.theme = FortInterface.theme()
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(menu)
-	var bg := ColorRect.new()
-	bg.color = Color("#101e22")
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	menu.add_child(bg)
-	var glow := ColorRect.new()
-	glow.color = Color("#193235")
-	glow.set_anchors_preset(Control.PRESET_FULL_RECT)
-	glow.offset_left = 0
-	glow.offset_top = 410
-	menu.add_child(glow)
-	var crest:=FortIcon.new()
-	crest.kind="crest";crest.position=Vector2(74,61);crest.size=Vector2(72,72)
-	menu.add_child(crest)
-	var rule:=ColorRect.new()
-	rule.color=FortInterface.GOLD.darkened(0.4);rule.position=Vector2(74,181);rule.size=Vector2(1120,1)
-	menu.add_child(rule)
-	var title := Label.new()
-	title.text = "F O R T"
-	title.position = Vector2(158, 48)
-	title.add_theme_font_size_override("font_size", 74)
-	title.add_theme_color_override("font_color", Color("f6c563"))
+	var terrace:=TextureRect.new()
+	terrace.texture=preload("res://assets/textures/kiln_terrace.png")
+	terrace.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	terrace.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	terrace.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var mat:=ShaderMaterial.new()
+	mat.shader=preload("res://shaders/kiln_terrace.gdshader")
+	terrace.material=mat
+	menu.add_child(terrace)
+	_build_class_preview()
+	_menu_layer(preload("res://shaders/title_shade.gdshader"))
+	var title:=Label.new()
+	title.text="F O R T"
+	FortInterface.heading(title,70)
+	title.position=Vector2(155,28)
+	title.add_theme_color_override("font_shadow_color",Color("#723822"))
+	title.add_theme_constant_override("shadow_offset_y",4)
 	menu.add_child(title)
-	var subtitle := Label.new()
-	subtitle.text = "HOLD THE HEARTH.  BRING EVERYONE HOME."
-	subtitle.position = Vector2(82, 144)
-	subtitle.add_theme_font_size_override("font_size", 16)
-	subtitle.add_theme_color_override("font_color", Color("a9bac3"))
+	var subtitle:=Label.new()
+	subtitle.text="C R O W N    O F    T H E    V A L E"
+	subtitle.position=Vector2(164,113)
+	subtitle.add_theme_font_size_override("font_size",15)
+	subtitle.add_theme_color_override("font_color",FortInterface.PAPER)
 	menu.add_child(subtitle)
-
-	var panel := PanelContainer.new()
-	panel.position = Vector2(72, 205)
-	panel.size = Vector2(500, 465)
-	panel.add_theme_stylebox_override("panel", _panel_style(FortInterface.INK, Color("#6b735f")))
-	menu.add_child(panel)
-	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation", 8)
-	panel.add_child(stack)
-	var prompt := Label.new()
-	prompt.text = "01  /  MUSTER YOUR CREW"
-	prompt.add_theme_font_size_override("font_size", 22)
-	stack.add_child(prompt)
+	var crest:=Control.new()
+	crest.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	crest.position=Vector2(94,86)
+	crest.draw.connect(_draw_crest.bind(crest))
+	menu.add_child(crest)
+	entry_screen=Control.new()
+	entry_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu.add_child(entry_screen)
+	var turn:=Control.new()
+	turn.name="Turntable"
+	turn.position=Vector2(666,87)
+	turn.size=Vector2(476,452)
+	turn.mouse_default_cursor_shape=Control.CURSOR_DRAG
+	turn.tooltip_text="Drag to turn your dwarf · Double-click to face forward"
+	turn.gui_input.connect(_turn_character)
+	entry_screen.add_child(turn)
+	var hint:=Label.new()
+	hint.position=Vector2(742,108)
+	hint.size=Vector2(341,21)
+	hint.text="‹     DRAG TO ROTATE     ›"
+	hint.add_theme_color_override("font_shadow_color",Color("#030f28"))
+	hint.add_theme_constant_override("shadow_offset_y",1)
+	hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size",11)
+	hint.add_theme_color_override("font_color",FortInterface.PAPER)
+	hint.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	entry_screen.add_child(hint)
+	var stack:=VBoxContainer.new()
+	stack.position=Vector2(55,184)
+	stack.size=Vector2(410,0)
+	stack.add_theme_constant_override("separation",9)
+	entry_screen.add_child(stack)
 	var identity:=Label.new()
-	identity.text="YOUR NAME & DWARF CLASS";identity.add_theme_font_size_override("font_size",12);identity.modulate=FortInterface.MUTED
+	identity.text="DWARF NAME"
+	identity.add_theme_font_size_override("font_size",12)
+	identity.add_theme_color_override("font_color",FortInterface.GOLD)
 	stack.add_child(identity)
 	name_edit = LineEdit.new()
 	name_edit.placeholder_text = "Dwarf name"
 	name_edit.text = "Dwarf %d" % randi_range(10, 99)
+	name_edit.custom_minimum_size.y=40
+	name_edit.max_length=18
 	stack.add_child(name_edit)
+	var role:=Label.new()
+	role.text="CHOOSE YOUR DWARF"
+	role.add_theme_font_size_override("font_size",12)
+	role.add_theme_color_override("font_color",FortInterface.GOLD)
+	stack.add_child(role)
 	class_picker = OptionButton.new()
 	for entry in GameData.CLASSES: class_picker.add_item(entry.name)
 	class_picker.item_selected.connect(_on_class_selected)
+	class_picker.custom_minimum_size.y=40
 	stack.add_child(class_picker)
+	hero_name=Label.new()
+	hero_name.position=Vector2(698,558)
+	hero_name.size=Vector2(442,55)
+	hero_name.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	hero_name.add_theme_stylebox_override("normal",FortInterface.banner(Color("#112e43f6")))
+	hero_name.add_theme_color_override("font_shadow_color",Color("#07111a"))
+	hero_name.add_theme_constant_override("shadow_offset_y",2)
+	hero_name.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	FortInterface.heading(hero_name,30)
+	entry_screen.add_child(hero_name)
+	for direction in [-1,1]:
+		var step:=Button.new()
+		step.text="‹" if direction<0 else "›"
+		step.add_theme_font_size_override("font_size",26)
+		step.position=Vector2(895+direction*247,562)
+		step.size=Vector2(48,48)
+		step.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+		for state in ["normal","hover","pressed"]:
+			var arrow:=FortInterface.plate(Color("#183a4c") if state=="normal" else Color("#24677a"),FortInterface.GOLD)
+			arrow.profile=FortInterface.Metal.Profile.SOCKET
+			step.add_theme_stylebox_override(state,arrow)
+		step.add_theme_color_override("font_color",FortInterface.GOLD)
+		step.add_theme_constant_override("outline_size",1)
+		step.tooltip_text="Previous dwarf" if direction<0 else "Next dwarf"
+		step.pressed.connect(func():
+			var next:=posmod(selected_class+direction,GameData.CLASSES.size())
+			class_picker.select(next);_on_class_selected(next))
+		entry_screen.add_child(step)
 	class_description = Label.new()
 	class_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	class_description.custom_minimum_size.y = 48
-	stack.add_child(class_description)
+	class_description.position=Vector2(610,621);class_description.size=Vector2(615,86)
+	class_description.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	class_description.add_theme_constant_override("line_spacing",5)
+	class_description.add_theme_font_size_override("font_size",16)
+	entry_screen.add_child(class_description)
 	_on_class_selected(0)
-	var connection:=Label.new()
-	connection.text="02  /  HOST A FORT OR JOIN BY IP";connection.add_theme_font_size_override("font_size",13);connection.modulate=FortInterface.GOLD
-	stack.add_child(connection)
+	network_options=Button.new()
+	network_options.text="Network settings    +    Address and port"
+	network_options.toggle_mode=true
+	network_options.flat=true
+	network_options.add_theme_font_size_override("font_size",13)
+	network_options.modulate=FortInterface.GOLD
+	stack.add_child(network_options)
 	address_edit = LineEdit.new()
 	address_edit.placeholder_text = "Host IP or IP:port (LAN / public)"
 	if "--fort-test" in OS.get_cmdline_user_args(): address_edit.text = "127.0.0.1"
@@ -177,22 +240,48 @@ func _build_menu() -> void:
 	internet_toggle = CheckBox.new()
 	internet_toggle.text = "Internet hosting: request router UDP mapping (UPnP)"
 	internet_toggle.add_theme_font_size_override("font_size", 12)
-	internet_toggle.button_pressed = not "--fort-test" in OS.get_cmdline_user_args()
+	internet_toggle.button_pressed = false
 	internet_toggle.tooltip_text = "When hosting, asks your router to forward only the selected UDP port. Removes the mapping on normal exit. Does not change Windows Firewall. Uncheck for LAN-only / manual forwarding."
 	stack.add_child(internet_toggle)
+	endpoint.hide()
+	internet_toggle.hide()
+	network_options.toggled.connect(func(on:bool):
+		network_options.text="Network settings    −    Hide" if on else "Network settings    +    Address and port"
+		endpoint.visible=on
+		internet_toggle.visible=on)
+	var solo_button:=_button("PLAY SOLO",Color("bb8037"))
+	FortInterface.action(solo_button,true)
+	solo_button.pressed.connect(_solo)
+	stack.add_child(solo_button)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	connection_buttons = row
 	stack.add_child(row)
-	var host_button := _button("HOST FORT", Color("c48a3a"))
+	var host_button := _button("HOST FORT", Color("337b83"))
 	host_button.pressed.connect(_host)
 	row.add_child(host_button)
 	var join_button := _button("JOIN CREW", Color("337b83"))
-	join_button.pressed.connect(_join)
+	join_button.pressed.connect(func():
+		if not network_options.button_pressed:
+			network_options.button_pressed=true
+			address_edit.grab_focus()
+			status_label.text="Enter the host address, then press Join Crew."
+		else:_join())
 	row.add_child(join_button)
+	var load_button:=Button.new()
+	load_button.text="LOAD EXPEDITION"
+	load_button.add_theme_color_override("font_color",FortInterface.GOLD)
+	load_button.add_theme_stylebox_override("normal",FortInterface.banner(Color("#112436ed"),Color("#98794d")))
+	load_button.custom_minimum_size.y=40
+	stack.add_child(load_button)
+	load_button.pressed.connect(func():save_menu.open_panel(false))
+	row.visibility_changed.connect(func():
+		solo_button.visible=not connecting
+		load_button.visible=not connecting)
 	status_label = Label.new()
-	status_label.text = "FORT %s / Both players need the same version and port.\nHost opens a lobby. 127.0.0.1 only works on this PC." % BUILD_VERSION
+	status_label.text = "FORT %s    ·    Solo or co-op with up to eight dwarves." % BUILD_VERSION
 	status_label.add_theme_font_size_override("font_size",13)
+	status_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status_label.add_theme_color_override("font_color", Color("a9bac3"))
 	stack.add_child(status_label)
@@ -202,40 +291,78 @@ func _build_menu() -> void:
 	stack.add_child(cancel_connection)
 	cancel_connection.hide()
 
-	var guide := Label.new()
-	guide.position = Vector2(650, 563)
-	guide.size = Vector2(530, 120)
-	guide.text="GATHER / BUILD / DEFEND / RETURN\nSaved dwarves are restored by class. Select your previous\nclass, then load an expedition to open its host lobby."
-	guide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	guide.add_theme_font_size_override("font_size", 16)
-	guide.add_theme_color_override("font_color", Color("d8e3e5"))
-	guide.add_theme_constant_override("line_spacing", 5)
-	menu.add_child(guide)
-	var load_button:=Button.new();load_button.text="LOAD EXPEDITION";load_button.position=Vector2(650,648);load_button.size=Vector2(530,40);menu.add_child(load_button)
-	load_button.pressed.connect(func():save_menu.open_panel(false))
-	var preview_frame:=PanelContainer.new()
-	preview_frame.position=Vector2(642,202);preview_frame.size=Vector2(541,341)
-	preview_frame.add_theme_stylebox_override("panel",FortInterface.frame(true));menu.add_child(preview_frame)
-	_build_class_preview()
+	status_label.custom_minimum_size.y=46
+
+func _menu_layer(shader:Shader)->void:
+	var layer:=ColorRect.new()
+	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var material:=ShaderMaterial.new();material.shader=shader;layer.material=material
+	menu.add_child(layer)
+
+func _draw_crest(node:Control)->void:
+	var brass:=Color("#ae7640")
+	var gilt:=Color("#ffcf75")
+	var glass:=Color("#156273")
+	var ink:=Color("#0c1f33")
+	# A triple-towered crown above the same cut stone set into the keep.
+	var badge:=PackedVector2Array([Vector2(-39,-29),Vector2(0,-38),Vector2(39,-29),Vector2(34,15),Vector2(0,48),Vector2(-34,15)])
+	for i in 4:
+		node.draw_colored_polygon(badge,[brass,gilt,ink,Color("#173c4c")][i])
+		for k in badge.size():badge[k]*=[.953,.93,.86,.91][i]
+	for side in [-1,1]:
+		var wing:=PackedVector2Array()
+		for point in [Vector2(0,40),Vector2(29,11),Vector2(30,-13),Vector2(18,-4),Vector2(15,19)]:
+			wing.append(point*Vector2(side,1))
+		node.draw_colored_polygon(wing,glass)
+		node.draw_polyline(wing,gilt,1.7,true)
+		for k in 3:
+			var p:=Vector2(side*(26-4*k),10+k*4)
+			node.draw_line(p,p+Vector2(1*side,-10),brass,1.6,true)
+	var crown:=PackedVector2Array([Vector2(-31,-37),Vector2(-14,-26),Vector2(0,-49),Vector2(14,-26),Vector2(31,-37),Vector2(25,-15),Vector2(0,-23),Vector2(-25,-15)])
+	node.draw_colored_polygon(crown,gilt)
+	node.draw_polyline(crown,brass,1.5,true)
+	FortInterface.diamond(node,Vector2(0,-36),5,glass)
+	for i in 3:
+		var half:Vector2=Vector2(19,30)*[1.,.79,.61][i]
+		var stone:=PackedVector2Array([Vector2(0,-half.y),Vector2(half.x,0),Vector2(0,half.y),Vector2(-half.x,0)])
+		for j in stone.size():stone[j].y+=5
+		node.draw_colored_polygon(stone,[gilt,ink,FortInterface.JADE][i])
+	node.draw_colored_polygon(PackedVector2Array([Vector2(0,-13),Vector2(0,5),Vector2(-11,5)]),Color("#ddfffe"))
+	node.draw_colored_polygon(PackedVector2Array([Vector2(0,23),Vector2(0,5),Vector2(11,5)]),Color("#2083a0"))
+	var middle:=Vector2(166,76)
+	for side in [-1.,1.]:
+		var dx:=Vector2(side,0)
+		node.draw_line(middle+dx*5,middle+dx*202,brass,1.1,true)
+		node.draw_colored_polygon(PackedVector2Array([middle+dx*12,middle+dx*26+Vector2(0,4),middle+dx*74,middle+dx*26-Vector2(0,4)]),brass)
+		FortInterface.diamond(node,middle+dx*202,3.9,gilt)
+		FortInterface.diamond(node,middle+dx*26,5.,gilt)
+	FortInterface.diamond(node,middle,10,FortInterface.JADE)
+	for side in [-1,1]:
+		var x:float=166.+207*side
+		var rail:=Vector2(x,67)
+		node.draw_line(rail,rail+Vector2(0,-142),Color("#b4864944"),1.)
+		FortInterface.diamond(node,rail+Vector2(0,-78),4.9,gilt)
 
 func _build_class_preview()->void:
 	var container:=SubViewportContainer.new()
-	container.position=Vector2(645,205)
-	container.size=Vector2(535,335)
+	container.size=Vector2(1280,720)
 	container.stretch=true
 	container.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	menu.add_child(container)
 	var viewport:=SubViewport.new()
-	viewport.size=Vector2i(535,335)
+	viewport.size=Vector2i(1280,720)
+	viewport.transparent_bg=true
 	viewport.own_world_3d=true
 	container.add_child(viewport)
 	preview_holder=Node3D.new()
 	viewport.add_child(preview_holder)
 	var camera:=Camera3D.new()
-	camera.position=Vector3(2.3,1.7,3.6)
+	var framing:=Vector3(-.974,.036,.623)
+	camera.position=Vector3(2.3,1.42,3.6)+framing
 	preview_holder.add_child(camera)
-	camera.look_at(Vector3(0,0.9,0))
-	camera.fov=40
+	camera.look_at(Vector3(0,.67,0)+framing)
+	camera.fov=37
 	camera.current=true
 	var env:=WorldEnvironment.new()
 	var settings:=Environment.new()
@@ -243,17 +370,33 @@ func _build_class_preview()->void:
 	settings.background_color=Color("#192a2d")
 	settings.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	settings.ambient_light_color=Color("#9fbccc")
-	settings.ambient_light_energy=0.5
+	settings.ambient_light_energy=0.42
 	env.environment=settings
 	preview_holder.add_child(env)
 	var light:=DirectionalLight3D.new()
-	light.rotation_degrees=Vector3(-45,-35,0)
+	light.rotation_degrees=Vector3(-40,32,0)
 	light.light_color=Color("#ffe2b3")
-	light.light_energy=0.85
+	light.light_energy=0.79
 	light.shadow_enabled=true
 	preview_holder.add_child(light)
-	preview_holder.add_child(Visuals.cylinder(1.3,0.1,Color("#58645d"),Vector3(0,-0.05,0)))
+	var edge:=OmniLight3D.new()
+	edge.position=Vector3(.6,2.7,-1.6);edge.omni_range=5;edge.light_energy=6;edge.light_color=Color("#85d9ee")
+	preview_holder.add_child(edge)
+	var glow:=OmniLight3D.new()
+	glow.position=Vector3(-1.42,1.74,.44)
+	glow.light_energy=4.9
+	glow.omni_range=4.65
+	glow.light_color=Color("#ff9637")
+	preview_holder.add_child(glow)
+	viewport.msaa_3d=Viewport.MSAA_2X
 	_replace_preview_dwarf()
+
+func _turn_character(event:InputEvent)->void:
+	if not is_instance_valid(preview_dwarf):return
+	if event is InputEventMouseMotion and event.button_mask&MOUSE_BUTTON_MASK_LEFT:
+		preview_dwarf.rotate_y(event.relative.x*.013)
+	elif event is InputEventMouseButton and event.double_click:
+		preview_dwarf.rotation.y=0.
 
 func _replace_preview_dwarf()->void:
 	if not is_instance_valid(preview_holder):return
@@ -268,34 +411,38 @@ func _replace_preview_dwarf()->void:
 		anim.get_animation("Idle").loop_mode=Animation.LOOP_LINEAR
 		anim.play("Idle")
 
-func _panel_style(color:Color, border:Color) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.border_color = border
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(10)
-	style.set_content_margin_all(22)
-	return style
-
 func _button(label:String, color:Color) -> Button:
 	var button := Button.new()
 	button.text = label
 	button.custom_minimum_size = Vector2(0, 52)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var normal := _panel_style(color.darkened(0.18), color)
-	normal.set_content_margin_all(8)
-	button.add_theme_stylebox_override("normal", normal)
-	button.add_theme_stylebox_override("hover",_panel_style(color.darkened(0.05),FortInterface.PAPER))
-	button.add_theme_stylebox_override("pressed",_panel_style(color.darkened(0.35),FortInterface.GOLD))
+	FortInterface.action(button)
+	if color==Color("755348"):
+		button.add_theme_stylebox_override("normal",FortInterface.plate(Color("#382d2a"),Color("#936654")))
 	button.add_theme_font_size_override("font_size", 16)
+	button.add_theme_font_override("font",FortInterface.face())
 	return button
 
 func _on_class_selected(index:int) -> void:
 	selected_class = index
 	var data := GameData.class_data(index)
-	class_description.text = "%s — %s\n%s" % [data.ability, data.name, data.desc]
-	class_description.add_theme_color_override("font_color", data.color.lightened(0.22))
+	hero_name.text=data.name
+	if hero_name.has_meta("refraction"):
+		(hero_name.get_meta("refraction") as Tween).kill()
+	var tween:=hero_name.create_tween()
+	hero_name.set_meta("refraction",tween)
+	tween.tween_property(hero_name,"self_modulate",Color.WHITE,.34).from(Color(1.36,1.22,1.17,.61)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	class_description.text = "%s     ·     %02d of %02d\n%s" % [data.ability,index+1,GameData.CLASSES.size(),data.desc]
+	class_description.add_theme_color_override("font_color",FortInterface.PAPER)
 	_replace_preview_dwarf()
+
+func _solo()->void:
+	if is_instance_valid(world) or lobby_active or connecting:return
+	internet.stop()
+	multiplayer.multiplayer_peer=OfflineMultiplayerPeer.new()
+	player_info={1:{"name":_safe_name(),"class":selected_class,"ready":true}}
+	lobby_active=true
+	_start_match()
 
 func _host() -> void:
 	if is_instance_valid(world) or lobby_active or connecting:return
@@ -369,20 +516,18 @@ func lan_endpoints() -> PackedStringArray:
 
 func _show_lobby() -> void:
 	if is_instance_valid(lobby): lobby.queue_free()
-	for child in menu.get_children():
-		if child is Control and child.position.y>=190:child.hide()
+	entry_screen.hide()
 	lobby = PanelContainer.new()
-	lobby.position = Vector2(64,194); lobby.size = Vector2(1130,494)
-	var lobby_style:=_panel_style(FortInterface.INK,FortInterface.GOLD);lobby_style.set_content_margin_all(16)
-	lobby.add_theme_stylebox_override("panel",lobby_style)
+	lobby.position = Vector2(60,180); lobby.size = Vector2(1160,514)
+	FortInterface.panel(lobby,18)
 	menu.add_child(lobby)
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 4); lobby.add_child(stack)
-	var title := Label.new(); title.text = "CREW LOBBY  /  FORT " + BUILD_VERSION; title.add_theme_font_size_override("font_size",28); stack.add_child(title)
+	var title := Label.new(); title.text = "CREW LOBBY  /  FORT " + BUILD_VERSION; FortInterface.heading(title,24); stack.add_child(title)
 	var address := Label.new()
 	address.add_theme_font_size_override("font_size",15)
 	if multiplayer.is_server():
-		address.text = "HOSTING ON UDP %d · Same network: use your Ethernet / Wi-Fi IP below.\nDifferent networks: use the public IP and check router status below." % session_port
+		address.text = "UDP %d   ·   Share your local address with players on the same network. For internet play, use the public address." % session_port
 		if lan_endpoints().is_empty():address.text += "\nNo LAN IPv4 address found. Check your network connection."
 	else: address.text = "CONNECTED TO %s  /  UDP %d\nChoose Ready. The host starts when the crew is ready." % [address_edit.text, session_port]
 	stack.add_child(address)
@@ -416,6 +561,7 @@ func _show_lobby() -> void:
 	note.add_theme_font_size_override("font_size",13); note.modulate = FortInterface.MUTED; stack.add_child(note)
 	var row := HBoxContainer.new(); stack.add_child(row)
 	lobby_action = _button("", Color("337b83")); row.add_child(lobby_action)
+	FortInterface.action(lobby_action,true)
 	lobby_action.pressed.connect(_lobby_pressed)
 	var leave := _button("LEAVE LOBBY", Color("755348")); row.add_child(leave)
 	leave.pressed.connect(func(): _leave_game("Left the lobby."))
@@ -435,8 +581,13 @@ func _refresh_lobby() -> void:
 			var id: int = player_info.keys()[i]
 			var info: Dictionary = player_info[id]
 			label.text = "%02d   %s%s   /   %s\n       %s" % [int(info["class"])+1, info.name, " (HOST)" if id==1 else "", "READY" if info.get("ready",false) else "PREPARING",GameData.class_data(info["class"]).name]
-			label.modulate = GameData.class_data(info["class"]).color.lightened(0.3)
+			label.add_theme_color_override("font_color",FortInterface.JADE if info.get("ready",false) else FortInterface.GOLD)
+			label.add_theme_stylebox_override("normal",FortInterface.plate(Color("#18383d"),Color("#366365")))
 		else: label.text = "%02d   Waiting for a dwarf…" % (i+1); label.modulate = FortInterface.MUTED
+		label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		label.clip_text=true
+		label.text="  "+label.text
 		lobby_roster.add_child(label)
 	if multiplayer.is_server():
 		lobby_action.text = "START EXPEDITION (%d / %d)" % [player_info.size(),GameData.MAX_PLAYERS]
@@ -555,11 +706,41 @@ func begin_remote(roster:Dictionary) -> void:
 func connection_rejected()->void:
 	_leave_game("That fort already has eight dwarves.")
 
-func _start_world() -> void:
+# Restart in the same session. Discard defeated runtime objects before creating
+# the new world, and require a fresh ready handshake before sending snapshots.
+func retry_expedition()->void:
+	if not multiplayer.is_server() or not is_instance_valid(world) or not world.ended:return
+	var value:int=world.expedition.seed_value
+	ready_peers.clear()
+	for id in player_info:
+		if id!=1:restart_remote.rpc_id(id,player_info,value)
+	_restart(player_info,value)
+
+@rpc("authority","call_remote","reliable")
+func restart_remote(roster:Dictionary,value:int)->void:
+	if multiplayer.is_server():return
+	_restart(roster,value)
+	client_world_ready.rpc_id(1)
+
+func _restart(roster:Dictionary,value:int)->void:
+	if is_instance_valid(world):
+		remove_child(world)
+		world.queue_free()
+	player_info=roster
+	_start_world(value)
+	world.autosave_enabled=false
+	for id in roster:world.prepare_network_player(id,roster[id])
+	if multiplayer.is_server():
+		world.configure_opening_day()
+		if not "--fort-test" in OS.get_cmdline_user_args():world.pieces.starter()
+		world.show_toast("Same expedition, fresh start. Use a manual save to keep this run.",6)
+
+func _start_world(value:=-1) -> void:
 	if is_instance_valid(menu):
 		menu.hide()
 	world = WorldScript.new()
 	world.name = "World"
+	world.initial_seed=value
 	add_child(world)
 	world.return_to_menu.connect(_leave_game)
 
@@ -608,10 +789,14 @@ func _leave_game(reason:="Returned to title.") -> void:
 
 func broadcast_world(method:String,args:Array)->void:
 	if not multiplayer.is_server() or not is_instance_valid(world):return
+	if method=="recv_end" and args.size()==1:args=args+[world.director.report()]
 	world.receive(method,args)
 	for id in _connected_ready():deliver_world.rpc_id(id,method,args)
 
-func broadcast_snapshot(state:Dictionary)->void:
+func broadcast_snapshot(state:Dictionary,packed:Array[PackedByteArray]=[])->void:
+	var peers:=_connected_ready()
+	for chunk in packed:
+		for id in peers:deliver_swarm.rpc_id(id,chunk)
 	var swarm:Dictionary=state.enemies
 	var base:=state.duplicate()
 	base.enemies={}
@@ -647,6 +832,10 @@ func deliver_world(method:String,args:Array)->void:
 func deliver_snapshot(packet:PackedByteArray)->void:
 	var state:Variant=bytes_to_var(packet.decompress_dynamic(262144,FileAccess.COMPRESSION_GZIP))
 	if is_instance_valid(world) and state is Dictionary:world.recv_snapshot(state)
+
+@rpc("authority","call_remote","unreliable",2)
+func deliver_swarm(packet:PackedByteArray)->void:
+	if is_instance_valid(world):world.recv_enemy_packet(packet)
 
 @rpc("authority","call_remote","unreliable",2)
 func deliver_enemy_snapshot(packet:PackedByteArray)->void:

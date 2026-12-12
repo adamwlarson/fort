@@ -329,6 +329,36 @@ def hero_clips(a: Animator, stride=1.0, kneel_drop=0.2):
         "head": [(0, (-6, 0, 0)), (8, (-2, 0, 0)), (16, (-6, 0, 0))],
     }, moves={"root": [(0, (0, 0, 0)), (8, (0, 0, 0.03)), (16, (0, 0, 0))]})
 
+    # ---------------- Mounted work: the same upper body over the seated Ride legs
+    ride = a.specs["Ride"][1]
+    def seated(source, lean=6.0):
+        length, keys, loop, _moves = a.specs[source]
+        merged = {bone: track for bone, track in keys.items() if not bone.startswith(("thigh", "shin", "foot", "pelvis"))}
+        for bone in ("thigh.R", "thigh.L", "shin.R", "shin.L"):
+            merged[bone] = [(0, ride[bone][0][1]), (length, ride[bone][0][1])]
+        if "spine" in merged:
+            merged["spine"] = [(frame, (x + lean, y, z)) for frame, (x, y, z) in merged["spine"]]
+        a.clip("Ride_" + source, length, merged, loop=loop, moves={"root": [(0, (0, 0, 0)), (length // 2, (0, 0, 0.02)), (length, (0, 0, 0))]})
+    for source in ("Build", "Axe_Swing", "Heavy_Swing", "Cast", "Shoot", "Thrust"):
+        if source in a.specs:
+            seated(source)
+    # Ride_Gather: leaning out of the saddle to chop or mine beside the pony's shoulder on the tool side,
+    # reins kept in the left hand (contact frame 8, loops like Gather).
+    a.clip("Ride_Gather", 17, {
+        "thigh.R": [(0, ride["thigh.R"][0][1]), (17, ride["thigh.R"][0][1])],
+        "thigh.L": [(0, ride["thigh.L"][0][1]), (17, ride["thigh.L"][0][1])],
+        "shin.R": [(0, ride["shin.R"][0][1]), (17, ride["shin.R"][0][1])],
+        "shin.L": [(0, ride["shin.L"][0][1]), (17, ride["shin.L"][0][1])],
+        "upper_arm.R": [(0, (-40, -26, 0)), (4, (-128, -22, 0)), (8, (-22, -44, 0)), (11, (-18, -42, 0)), (17, (-40, -26, 0))],
+        "forearm.R": [(0, (-44, 0, 0)), (4, (-92, 0, 0)), (8, (-10, 0, 0)), (11, (-14, 0, 0)), (17, (-44, 0, 0))],
+        "hand.R": [(0, (0, 0, 0)), (4, (22, 0, 0)), (8, (-26, 0, 0)), (17, (0, 0, 0))],
+        "upper_arm.L": [(0, (-18, -4, 0)), (8, (-10, -4, 0)), (17, (-18, -4, 0))],
+        "forearm.L": [(0, (-48, 0, 0)), (8, (-58, 0, 0)), (17, (-48, 0, 0))],
+        "spine": [(0, (4, 12, 22)), (4, (-2, 6, 28)), (8, (8, 24, 30)), (11, (7, 22, 30)), (17, (4, 12, 22))],
+        "chest": [(0, (0, 5, 10)), (4, (-4, 2, 14)), (8, (6, 12, 12)), (17, (0, 5, 10))],
+        "head": [(0, (0, 0, 16)), (4, (-8, 0, 10)), (8, (12, 0, 22)), (17, (0, 0, 16))],
+    }, moves={"root": [(0, (0, 0, 0)), (4, (0, 0, 0.02)), (8, (0.03, 0, -0.02)), (17, (0, 0, 0))]})
+
     # ---------------- Hit: quick flinch
     a.clip("Hit", 10, {
         "spine": [(0, (1.5, 0, 0)), (3, (-14, 0, 8)), (10, (1.5, 0, 0))],

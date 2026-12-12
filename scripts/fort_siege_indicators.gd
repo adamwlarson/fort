@@ -4,7 +4,7 @@ extends Control
 const AMBER := Color("#efbd73")
 const RED := Color("#ff8d77")
 const TEAL := Color("#99d7c7")
-const SPECIALS := {"Sapper":"BOMBER", "Bombwing":"BOMB FLYER", "Cinderlobber":"ARTILLERY", "Brute":"HEAVY", "Colossus":"BOSS", "EmberRunner":"HEARTH RUSHER"}
+const SPECIALS := {"Sapper":"BOMBER", "Bombwing":"BOMB FLYER", "Cinderlobber":"ARTILLERY", "Brute":"HEAVY", "Colossus":"BOSS", "EmberRunner":"HEARTH RUSHER", "Briarhart":"BRIARHART", "Gloamwing":"GLOAMWING"}
 var world:FortWorld
 var refresh_timer:=0.0
 var threats:Array[Dictionary]=[]
@@ -18,7 +18,7 @@ var fort_hit_until:=0.0
 var damaged_count:=0
 var drawn_markers:=0
 var marker_rects:Array[Rect2]=[]
-var frame_style:StyleBoxFlat
+var frame_style:StyleBox
 
 func _ready()->void:
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -42,7 +42,10 @@ func refresh()->void:
 	var now:=Time.get_ticks_msec()*.001
 	if fort_previous>=0 and world.fort_health<fort_previous:fort_hit_until=now+4
 	fort_previous=world.fort_health
-	if world.is_night and world.director.active:forecast=world.director.lanes()
+	if world.is_night and world.director.active:
+		forecast=world.director.announced()
+		if world.multiplayer.is_server():world.director.scan()
+		fronts=world.director.fronts.duplicate()
 	for id in previous_hp.keys():
 		if not world.defenses.has(id):previous_hp.erase(id);last_hit.erase(id)
 	for id in world.defenses:
@@ -65,16 +68,21 @@ func refresh()->void:
 		if e.hp<=0 or e.get("fauna",false):continue
 		var pos:Vector3=e.node.position
 		var wild:bool=int(e.get("camp",-1))>=0 or FortEncounters.is_wild(int(e.get("camp",-1)))
-		if not wild:fronts[sector(pos)]+=1
+		if not world.director.active and FortRaidDirector.is_raider(e):fronts[sector(pos)]+=1
 		if not SPECIALS.has(e.kind):continue
 		var distance:=p.position.distance_to(pos)
 		if distance>65 and (wild or Vector2(pos.x,pos.z).length()>world.build_radius()+25):continue
 		if wild and distance>35:continue
 		var armed:bool=float(e.get("fuse_at",0))>0 or bool(e.get("warning_armed",false))
 		var priority:=0 if armed else (1 if e.kind in ["Sapper","Bombwing","Colossus"] else 2)
-		threats.append({"id":id,"name":"LIT FUSE!" if armed else SPECIALS[e.kind],"pos":pos,"distance":distance,"priority":priority,"armed":armed})
+		var title:String="LIT FUSE!" if armed else SPECIALS[e.kind]
+		if e.has("vale_alert"):
+			priority=1
+			title="SIDESTEP" if e.kind=="Briarhart" else "HIT TO STOP SONG"
+		threats.append({"id":id,"name":title,"pos":pos,"distance":distance,"priority":priority,"armed":armed})
 	threats.sort_custom(func(a:Dictionary,b:Dictionary):return a.priority<b.priority if a.priority!=b.priority else (a.distance<b.distance if a.distance!=b.distance else a.id<b.id))
-	if threats.size()>3:threats.resize(3)
+	if world.wave==1 and world.is_night and threats.size()>1:threats.resize(1)
+	elif threats.size()>3:threats.resize(3)
 
 func text_at(pos:Vector2,value:String,color:Color=FortInterface.PAPER,font_size:=13)->void:
 	draw_string(ThemeDB.fallback_font,pos,value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,color)
@@ -84,7 +92,7 @@ func has_alerts()->bool:
 
 ## Compact strip directly under the day / night panel.
 func panel_rect()->Rect2:
-	return Rect2(10,70,352,22+mini(repairs.size(),2)*15)
+	return Rect2(12,world.hud.top.position.y+world.hud.top.size.y+5,352,22+mini(repairs.size(),2)*15)
 
 func reserves(rect:Rect2)->bool:
 	if not visible or not has_alerts():return false

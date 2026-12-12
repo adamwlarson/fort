@@ -57,6 +57,8 @@ static func award(world:Node,id:int,amount:int)->void:
 static func award_kill(world:Node,enemy:Dictionary)->void:
 	var amount:=maxi(3,int(FortBalance.COST.get(enemy.kind,14))/2)
 	if enemy.get("elite","")!="":amount*=3
+	# A raider of the horde is a fifth of the fight, and a fifth of the experience.
+	elif int(enemy.get("camp",-1))<0 and not FortEncounters.is_wild(int(enemy.get("camp",-1))):amount=maxi(1,roundi(float(amount)/FortBalance.HORDE))
 	if enemy.kind=="Colossus" or enemy.kind in FortEncounters.DRAGONS:amount=90
 	elif enemy.kind=="Chieftain":amount=45
 	for id in world.players:

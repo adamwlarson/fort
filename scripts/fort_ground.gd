@@ -1,6 +1,8 @@
 class_name FortGround
 extends RefCounted
 
+const Deposits:=preload("res://scripts/fort_deposits.gd")
+
 # Fort 30: one height field for the whole world.
 #
 # height(x,z) is rebuilt from the expedition seed on every machine, so hosts, guests and
@@ -44,6 +46,7 @@ static var peaks:FastNoiseLite
 static var pads:Array=[]
 static var levelled:Array=[]
 static var levelled_key:=""
+static var paved:Dictionary={}
 static var chunk_pads:Array=[]
 static var fine:Array=[]
 static var nodes:Array=[]
@@ -261,6 +264,22 @@ static func _signature(list:Array)->String:
 	parts.sort()
 	return ",".join(parts)
 
+# Index actual four-metre foundation cells, not the wider terrain blending margin.
+# New sites clear their vegetation when reserved. Removing a room or tile restores it.
+static func _paving()->void:
+	paved.clear()
+	var width:=roundi(FortCastle.CELL/FortPieces.CELL)
+	for x in range(-width/2,width/2+1):
+		for z in range(-width/2,width/2+1):paved[Vector2i(x,z)]=true
+	for pad:PackedFloat32Array in levelled:
+		var centre:=Vector2i(roundi(pad[1]/FortPieces.CELL),roundi(pad[2]/FortPieces.CELL))
+		var radius:=floori(pad[3]/FortPieces.CELL-.5)
+		for x in range(-radius,radius+1):
+			for z in range(-radius,radius+1):paved[centre+Vector2i(x,z)]=true
+
+static func _paved(pos:Vector3)->bool:
+	return paved.has(Vector2i(roundi(pos.x/FortPieces.CELL),roundi(pos.z/FortPieces.CELL)))
+
 static func _sync_levelled(world:FortWorld)->void:
 	var stamp:="%d/%d/%s"%[world.castle.revision if world.castle else -1,world.pieces.ground_revision if world.pieces else -1,str(world.castle.perimeter.get("bounds")) if world.castle else ""]
 	if stamp==str(root.get_meta("stamp","")):return
@@ -278,6 +297,7 @@ static func _sync_levelled(world:FortWorld)->void:
 		if not before.has(k):changed.append(after[k])
 	levelled=next;levelled_key=key
 	if changed.is_empty():return
+	_paving()
 	var area:=Rect2(changed[0][1],changed[0][2],0,0)
 	for pad:PackedFloat32Array in changed:
 		var reach:=pad[3]+pad[5]+FINE
@@ -317,6 +337,7 @@ static func ensure(world:FortWorld)->void:
 				node.set_meta("ground_origin",authored)
 				var shore:=dry(authored);node.position.x=shore.x;node.position.z=shore.z
 				ground(node,authored.y,.3)
+				if not headless and not FortForestry.is_tree(resource):Deposits.prepare(resource)
 
 static func _wanted(world:FortWorld)->float:
 	var want:=world.frontier_radius()+34.0
@@ -344,6 +365,7 @@ static func build(world:FortWorld)->void:
 	for i in GRID*GRID:fine.append(PackedFloat32Array());nodes.append({});chunk_pads.append(null)
 	_collect(world)
 	levelled=_levelled(world);levelled_key=_signature(levelled);root.set_meta("stamp","")
+	_paving()
 	fine_radius=0.0
 	if not headless:
 		for ci in GRID*GRID:_make_coarse(ci)
@@ -552,6 +574,7 @@ static func release(world:FortWorld)->void:
 	if built_world!=world.get_instance_id():return
 	built_world=0;seed_value=-1;root=null;grounded.clear();walkers.clear();fine.clear();nodes.clear();chunk_pads.clear();pads.clear();levelled.clear()
 	levelled_key="";resource_count=-1;fine_radius=0.0
+	paved.clear()
 
 # ---------------------------------------------------------------- keeping things on the ground
 static func _chain(node:Node)->Transform3D:
@@ -610,13 +633,15 @@ static func _settle(entry:Array,area:=Rect2())->void:
 			if filtered and is_finite(float(entry[3])) and not area.grow(float(entry[3])).has_point(Vector2(base.origin.x,base.origin.z)):return
 			var multi:=batch.multimesh
 			var uniform:bool=entry[2] is float
+			var plants:=uniform or is_finite(float(entry[3])) or batch.has_meta("groundcover")
 			var heights:PackedFloat32Array=PackedFloat32Array() if uniform else entry[2]
 			for i in (multi.instance_count if uniform else mini(heights.size(),multi.instance_count)):
 				var pose:=multi.get_instance_transform(i)
 				var at:Vector3=base*pose.origin
+				if filtered and not area.has_point(Vector2(at.x,at.z)):continue
 				var land:=height(at.x,at.z)
-				# Ferns and flowers do not grow on a lake bed.
-				pose.origin.y=(float(entry[2]) if uniform else heights[i])+land-base.origin.y-(6.0 if land<WATER else 0.0)
+				var buried:=land<WATER or (plants and _paved(at))
+				pose.origin.y=(float(entry[2]) if uniform else heights[i])+land-base.origin.y-(6.0 if buried else 0.0)
 				multi.set_instance_transform(i,pose)
 		2:
 			var holder:MeshInstance3D=node;base=base*holder.transform
@@ -632,7 +657,7 @@ static func _settle(entry:Array,area:=Rect2())->void:
 			for i in range(0,vertices.size(),group):
 				var at:Vector3=base*vertices[i]
 				var land:=height(at.x,at.z)
-				var lift:=land-base.origin.y-(6.0 if land<WATER+.05 else 0.0)
+				var lift:=land-base.origin.y-(6.0 if land<WATER+.05 or _paved(at) else 0.0)
 				for j in group:vertices[i+j].y+=lift
 			var arrays:=[];arrays.resize(Mesh.ARRAY_MAX);arrays[Mesh.ARRAY_VERTEX]=vertices;arrays[Mesh.ARRAY_COLOR]=entry[3]
 			var mesh:=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays);holder.mesh=mesh

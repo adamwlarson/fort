@@ -16,6 +16,8 @@ func run()->void:
 	var w:FortWorld=main.world
 	var p:FortPlayer=w.local_player()
 	p.position=Vector3(45,0.1,45)
+	# Nobody hunts a downed dwarf: this check is about reaching the hearth.
+	p.health=0;p.down_time=1000
 	# Raiders approaching diagonal wall segments must use actual portals.
 	for i in 4:
 		var angle:=PI/4+i*PI/2
@@ -27,6 +29,7 @@ func run()->void:
 	for e in w.enemies.values():
 		if e.node.position.length()<4:reached+=1
 	check(reached>=3,"raiders from several quadrants reach the interior")
+	p.health=p.max_health;p.down_time=0
 	for id in w.enemies.keys():w.recv_enemy_dead(int(id))
 	await wait(0.5)
 	w._spawn_defense("Watchtower",Vector3(15,0,0),0,false)

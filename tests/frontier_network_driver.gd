@@ -9,6 +9,8 @@ func until(test:Callable,seconds:=10.0)->bool:
 	var deadline:=Time.get_ticks_msec()+int(seconds*1000)
 	while not test.call() and Time.get_ticks_msec()<deadline:await wait(.05)
 	return test.call()
+func stage_parts(node:Node,prefix:String)->Array:
+	return node.find_children(prefix+"*","Node3D",true,false).filter(func(part):return part.visible)
 func run()->void:
 	var main:Node=load("res://scenes/main.tscn").instantiate();root.add_child(main);main.port_edit.value=24607
 	var server:bool="--server" in OS.get_cmdline_user_args()
@@ -53,7 +55,8 @@ func run()->void:
 		if not is_instance_valid(main.world):quit(1);return
 		var w:FortWorld=main.world;var p:FortPlayer=w.local_player()
 		verify(await until(func():return w.defenses.has(2) and w.defenses[2].get("level",1)==3),"late join receives level three Mender")
-		verify(w.defenses[2].node.has_node("Tier2") and w.defenses[2].node.has_node("Tier3"),"late join sees iron armor and aether crown")
+		verify(await until(func():return w.defenses[2].node.has_node("Rank")),"late join shows the Mender's rank tag")
+		verify(not stage_parts(w.defenses[2].node,"Up2").is_empty() and stage_parts(w.defenses[2].node,"Up3").is_empty(),"late join sees the second-stage Mender parts and not the third")
 		verify(w.players[1].weapon_power("Repeater")==1.5,"late join restores host masterwork weapon")
 		verify(w.progression.sites.has(8),"all unlocked villages replicate")
 		if role=="client1":

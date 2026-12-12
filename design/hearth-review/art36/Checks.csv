@@ -1,0 +1,49 @@
+Test,Result,Latest run,Godot output
+arsenal9_test.gd,Pass,First pass,ARSENAL9_TEST_RESULT PASS
+asset_test.gd,Pass,After tree optimization,ASSET_TEST_OK
+beacon35_test.gd,Pass,After tree optimization,BEACON35_RESULT PASS
+cast13_test.gd,Pass,First pass,CAST13_RESULT PASS
+castle13_test.gd,Pass,First pass,CASTLE13_RESULT PASS
+clearance18_test.gd,Pass,First pass,CLEARANCE18_RESULT PASS
+crew24_role_test.gd,Pass,First pass,CREW24_ROLES_RESULT PASS
+crew24_test.gd,Pass,First pass,CREW24_RESULT PASS
+escape19_test.gd,Pass,First pass,ESCAPE19_RESULT PASS
+foliage12_test.gd,Pass,After tree optimization,FOLIAGE12_RESULT PASS
+fort26_test.gd,Pass,First pass,FORT26_RESULT PASS failures=0
+fort29_test.gd,Pass,After lighting and brazier fixes,FORT29_RESULT PASS failures=0
+fort31_test.gd,Pass,After lighting and brazier fixes,FORT31_RESULT PASS failures=0
+fort4_test.gd,Pass,First pass,FORT4_RESULT PASS
+fort5_test.gd,Pass,First pass,FORT5_RESULT PASS
+fort6_test.gd,Pass,First pass,FORT6_RESULT PASS
+fort7_test.gd,Pass,First pass,FORT7_RESULT PASS 0
+fort8_test.gd,Pass,First pass,FORT8_TEST_RESULT PASS
+fort9_test.gd,Pass,First pass,FORT9_TEST_RESULT PASS
+gameplay_test.gd,Pass,First pass,GAMEPLAY_TEST_RESULT: PASS failures=[]
+gate24_edge_test.gd,Pass,First pass,GATE24_EDGE_RESULT PASS
+gate24_test.gd,Pass,First pass,GATE24_RESULT PASS
+horde34_test.gd,Pass,First pass,HORDE34_RESULT PASS
+improvements25_test.gd,Pass,First pass,IMPROVEMENTS25_RESULT PASS failures=0
+interface35_test.gd,Pass,After tree optimization,INTERFACE35_RESULT PASS
+interface_test.gd,Pass,First pass,INTERFACE_TEST_OK
+internet10_test.gd,Pass,First pass,INTERNET10_RESULT PASS
+kiln36_test.gd,Pass,After tree optimization,KILN36_RESULT PASS
+minimap23_test.gd,Pass,First pass,MINIMAP23_RESULT PASS
+navigation21_test.gd,Pass,First pass,NAVIGATION21_RESULT PASS
+particles_test.gd,Pass,First pass,PARTICLES_TEST_OK
+planner21_test.gd,Pass,First pass,PLANNER21_RESULT PASS
+raid_test.gd,Pass,First pass,RAID_RESULT PASS []
+readability16_test.gd,Pass,First pass,READABILITY16_RESULT PASS
+recovery20_test.gd,Pass,First pass,RECOVERY20_RESULT PASS
+remodel15_test.gd,Pass,First pass,REMODEL15_RESULT PASS
+save14_edge_test.gd,Pass,First pass,SAVE14_EDGE_RESULT PASS
+save14_test.gd,Pass,After tree optimization,SAVE14_RESULT PASS
+shared_castle17_test.gd,Pass,First pass,SHARED_CASTLE17_RESULT PASS
+siege22_test.gd,Pass,First pass,SIEGE22_RESULT PASS
+smoke_test.gd,Pass,First pass,GAMEPLAY_TEST_RESULT: PASS failures=[]
+swarm_test.gd,Pass,After tree optimization,SWARM_RESULT PASS active=500 average_fps=39.4 worst_frame_ms=84.897
+terrain19_test.gd,Pass,After tree optimization,TERRAIN19_RESULT PASS
+terrain30_test.gd,Pass,First pass,TERRAIN30_RESULT PASS failures=0
+weapons_test.gd,Pass,First pass,WEAPONS_TEST_OK
+wilderness11_test.gd,Pass,First pass,WILDERNESS11_RESULT PASS
+wildlife33_test.gd,Pass,First pass,WILDLIFE33_RESULT PASS failures=0
+world_test.gd,Pass,After tree optimization,WORLD_TEST_OK[]

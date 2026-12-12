@@ -4,15 +4,16 @@ const WOOD:=["Barricade","Watchtower","Ballista","Mender","CastleGate"]
 static var flash_material:StandardMaterial3D
 static func hit(e:Dictionary,clock:float)->void:
 	if not flash_material:
-		flash_material=StandardMaterial3D.new();flash_material.albedo_color=Color(1,.035,.015,.65);flash_material.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA;flash_material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	e.flash_until=clock+.16
-	for mesh in e.visual.find_children("*","MeshInstance3D",true,false):
+		flash_material=StandardMaterial3D.new();flash_material.albedo_color=Color(1,.33,.09,.39);flash_material.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA;flash_material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	e.flash_until=clock+.11
+	if not e.has("meshes"):e.meshes=e.visual.find_children("*","MeshInstance3D",true,false)
+	for mesh in e.meshes:
 		if not mesh.has_meta("hit_overlay"):mesh.set_meta("hit_overlay",mesh.material_overlay)
 		mesh.material_overlay=flash_material
 static func restore(e:Dictionary,clock:float)->void:
 	if not e.has("flash_until") or clock<float(e.flash_until):return
 	e.erase("flash_until")
-	for mesh in e.visual.find_children("*","MeshInstance3D",true,false):
+	for mesh in e.get("meshes",[]):
 		if mesh.has_meta("hit_overlay"):mesh.material_overlay=mesh.get_meta("hit_overlay");mesh.remove_meta("hit_overlay")
 static func ignite(w:FortWorld,id:int,roll:float=-1)->void:
 	if not w.multiplayer.is_server() or not w.defenses.has(id):return
@@ -35,7 +36,7 @@ static func visual(d:Dictionary)->void:
 	if fire:fire.emitting=burning
 	if d.get("charred",false):
 		var alpha:=clampf(1.0-float(d.hp)/float(d.max_hp),0,.8)
-		var material:StandardMaterial3D=d.node.get_meta("scorch",null)
+		var material:StandardMaterial3D=d.node.get_meta("scorch") if d.node.has_meta("scorch") else null
 		if not material:
 			material=StandardMaterial3D.new();material.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA;d.node.set_meta("scorch",material)
 			for mesh in d.node.find_children("*","MeshInstance3D",true,false):mesh.material_overlay=material

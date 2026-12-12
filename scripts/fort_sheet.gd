@@ -13,30 +13,30 @@ var points:Label
 func _ready()->void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);mouse_filter=Control.MOUSE_FILTER_IGNORE
 	theme=FortInterface.theme()
-	panel=PanelContainer.new();panel.position=Vector2(250,150);panel.size=Vector2(780,330)
-	var style:=FortInterface.frame(true);style.set_content_margin_all(18);panel.add_theme_stylebox_override("panel",style)
+	panel=PanelContainer.new();panel.position=Vector2(212,128);panel.size=Vector2(856,464)
+	FortInterface.panel(panel,26)
 	add_child(panel)
-	var columns:=HBoxContainer.new();columns.add_theme_constant_override("separation",22);panel.add_child(columns)
+	var columns:=HBoxContainer.new();columns.add_theme_constant_override("separation",36);panel.add_child(columns)
 	var left:=VBoxContainer.new();left.custom_minimum_size.x=300;left.add_theme_constant_override("separation",8);columns.add_child(left)
-	var title:=Label.new();title.text="CHARACTER";title.add_theme_font_size_override("font_size",20);title.add_theme_color_override("font_color",FortInterface.GOLD);left.add_child(title)
+	var title:=Label.new();title.text="Your dwarf";FortInterface.heading(title,26);title.add_theme_color_override("font_color",FortInterface.GOLD);left.add_child(title)
 	summary=Label.new();summary.add_theme_font_size_override("font_size",14);left.add_child(summary)
 	xp_bar=ProgressBar.new();xp_bar.custom_minimum_size=Vector2(290,10);xp_bar.show_percentage=false
 	var bg:=StyleBoxFlat.new();bg.bg_color=Color("#27383a");bg.set_corner_radius_all(4);xp_bar.add_theme_stylebox_override("background",bg)
 	var fill:=StyleBoxFlat.new();fill.bg_color=Color("#7fe0c0");fill.set_corner_radius_all(4);xp_bar.add_theme_stylebox_override("fill",fill)
 	left.add_child(xp_bar)
 	var gear_title:=Label.new();gear_title.text="GEAR";gear_title.add_theme_font_size_override("font_size",15);gear_title.add_theme_color_override("font_color",FortInterface.GOLD);left.add_child(gear_title)
-	gear=Label.new();gear.add_theme_font_size_override("font_size",13);gear.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;gear.custom_minimum_size.x=290;left.add_child(gear)
-	var hint:=Label.new();hint.text="Earn experience by defeating enemies, building and gathering.\nTAB or Esc closes this sheet.";hint.add_theme_font_size_override("font_size",11);hint.add_theme_color_override("font_color",FortInterface.MUTED)
+	gear=Label.new();gear.add_theme_font_size_override("font_size",14);gear.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;gear.custom_minimum_size.x=290;left.add_child(gear)
+	var hint:=Label.new();hint.text="Earn experience by defeating enemies, building and gathering.\nTAB or Esc closes this sheet.";hint.add_theme_font_size_override("font_size",13);hint.add_theme_color_override("font_color",FortInterface.MUTED)
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;hint.custom_minimum_size.x=290;left.add_child(hint)
-	var right:=VBoxContainer.new();right.custom_minimum_size.x=420;right.add_theme_constant_override("separation",5);columns.add_child(right)
-	points=Label.new();points.add_theme_font_size_override("font_size",16);points.add_theme_color_override("font_color",FortInterface.GOLD);right.add_child(points)
+	var right:=VBoxContainer.new();right.custom_minimum_size.x=420;right.add_theme_constant_override("separation",10);columns.add_child(right)
+	points=Label.new();points.add_theme_font_size_override("font_size",18);points.add_theme_color_override("font_color",FortInterface.GOLD);right.add_child(points)
 	for stat in FortStats.STATS:
 		var row:=HBoxContainer.new();row.add_theme_constant_override("separation",8);right.add_child(row)
 		var text:=VBoxContainer.new();text.custom_minimum_size.x=250;text.add_theme_constant_override("separation",0);row.add_child(text)
-		var name_label:=Label.new();name_label.add_theme_font_size_override("font_size",14);text.add_child(name_label)
-		var effect:=Label.new();effect.text=FortStats.EFFECT[stat];effect.add_theme_font_size_override("font_size",10);effect.add_theme_color_override("font_color",FortInterface.MUTED);text.add_child(effect)
+		var name_label:=Label.new();name_label.add_theme_font_size_override("font_size",15);text.add_child(name_label)
+		var effect:=Label.new();effect.text=FortStats.EFFECT[stat];effect.add_theme_font_size_override("font_size",12);effect.add_theme_color_override("font_color",FortInterface.MUTED);text.add_child(effect)
 		var value:=Label.new();value.custom_minimum_size.x=96;value.add_theme_font_size_override("font_size",13);value.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT;row.add_child(value)
-		var plus:=Button.new();plus.text="+";plus.custom_minimum_size=Vector2(34,30);plus.tooltip_text="Spend one stat point on "+FortStats.NAMES[stat]
+		var plus:=Button.new();plus.text="+";FortInterface.action(plus);plus.custom_minimum_size=Vector2(34,30);plus.tooltip_text="Spend one stat point on "+FortStats.NAMES[stat]
 		plus.pressed.connect(func():world.request_action("stat_point",{"stat":stat}))
 		row.add_child(plus)
 		rows[stat]={"name":name_label,"value":value,"plus":plus}

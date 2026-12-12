@@ -1,7 +1,7 @@
 # blender -b -P build_dwarves.py -- [key ...] [--preview out_prefix]
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bpy, rigkit, biped
+import bpy, rigkit, biped, hands
 from rigkit import Animator
 
 GEN = os.path.join(rigkit.ROOT, "art_source", "gen26")
@@ -32,15 +32,27 @@ def build(key, preview=None):
     rigkit.reset()
     body = rigkit.import_raw(os.path.join(GEN, key + "_raw.glb"), height=spec["height"], yaw_deg=spec.get("yaw", -90.0), name="Dwarf_Mesh")
     p = spec["p"]
-    bones = biped.biped_bones(p)
+    # Close the open hands: the right one into a fist around a tool haft, the left one loosely.
+    # Weights are computed on the open hand (cleaner), then the curled shape is put back.
+    flat = rigkit.verts(body).copy()
+    grip = hands.curl(body, p, 1)
+    hands.curl(body, p, -1, bend=(46.0, 34.0), thumb=0.3)
+    curled = rigkit.verts(body).copy()
+    body.data.vertices.foreach_set("co", flat.reshape(-1))
+    reach = grip["frame"]["d"] * 0.06
+    # grip.R: where the haft sits in the fist, oriented like hand.R. Tools attach here.
+    bones = biped.biped_bones(p, extra=[{"name": "grip.R", "head": tuple(grip["point"]), "tail": tuple(grip["point"] + reach),
+                                         "parent": "hand.R", "roll": (0, 1, 0), "weight": False}])
     arm = rigkit.build_armature("Dwarf", bones)
     rigkit.skin(body, arm, bones)
+    body.data.vertices.foreach_set("co", curled.reshape(-1))
+    body.data.update()
     anim = Animator(arm)
     biped.setup_neutral(anim, p)
     biped.hero_clips(anim, kneel_drop=spec.get("kneel", 0.2))
     if preview:
         shots = [("Idle", 1), ("Walk", 1), ("Run", 1), ("Axe_Swing", 6), ("Heavy_Swing", 13), ("Heavy_Swing", 17),
-                 ("Aim", 1), ("Downed", 1)]
+                 ("Aim", 1), ("Downed", 1), ("Gather", 5), ("Gather", 9), ("Build", 7), ("Ride_Gather", 5), ("Ride_Gather", 9), ("Ride_Build", 7)]
         for clip, frame in shots:
             rigkit.render_views(preview + "_" + clip + str(frame), views=("quarter",), target=(0, 0, 0.72), distance=2.1, res=480, frame=frame, track=clip, arm=arm, lift=2.0)
         for t in arm.animation_data.nla_tracks: t.mute = False
@@ -48,9 +60,10 @@ def build(key, preview=None):
     rigkit.save_blend(key)
     print("BUILT", key, os.path.getsize(path), anim.clips)
 
-args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-preview = None
-if "--preview" in args:
-    i = args.index("--preview"); preview = args[i + 1]; args = args[:i] + args[i + 2:]
-for key in (args or list(DWARVES)):
-    build(key, preview + "_" + key if preview else None)
+if __name__ == "__main__":
+    args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    preview = None
+    if "--preview" in args:
+        i = args.index("--preview"); preview = args[i + 1]; args = args[:i] + args[i + 2:]
+    for key in (args or list(DWARVES)):
+        build(key, preview + "_" + key if preview else None)

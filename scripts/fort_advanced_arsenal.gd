@@ -12,7 +12,8 @@ static func tick_tower(w:FortWorld,d:Dictionary)->void:
 		w.broadcast("recv_fx",[origin,Color("#fff0a0"),"","arc",end]);w._damage_enemy(nearest,150*power,Vector3.ZERO,"tower_damage",true)
 	else:
 		w.broadcast("recv_fx",[d.node.position,Color("#c89cf7") if d.kind=="GravityWell" else Color("#ffab63"),"","hammer"])
-		for id in w.enemies.keys():
+		for id in w.enemies_near(d.node.position,radius):
+			if not w.enemies.has(id):continue
 			var e:Dictionary=w.enemies[id];var offset:Vector3=d.node.position-e.node.position
 			if offset.length()>radius:continue
 			if d.kind=="GravityWell":e.slow=maxf(e.slow,3.0)

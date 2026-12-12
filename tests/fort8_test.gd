@@ -31,7 +31,7 @@ func matrix()->void:
 			var previous:=0
 			for crew in range(1,5):
 				var budget:=FortBalance.budget(night,hearth,crew)
-				valid=valid and budget>previous and FortBalance.active_cap(night,crew)<=100
+				valid=valid and budget>previous and FortBalance.active_cap(night,crew)<=FortBalance.ACTIVE_LIMIT
 				previous=budget
 	check(valid,"all 120 night / hearth / crew combinations increase budget for every extra dwarf")
 	var traces:=0;var specialists:=0;valid=true

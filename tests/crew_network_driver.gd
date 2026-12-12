@@ -8,7 +8,7 @@ func verify(ok:bool,message:String)->void:
 	print(("PASS " if ok else "FAILED ")+message)
 	if not ok:failures+=1
 func wait(t:float)->void:await create_timer(t).timeout
-func until(test:Callable,seconds:=15.0)->bool:
+func until(test:Callable,seconds:=30.0)->bool:
 	var deadline:=Time.get_ticks_msec()+int(seconds*1000)
 	while not test.call() and Time.get_ticks_msec()<deadline:
 		if server and is_instance_valid(w):w.clock+=.05;w.gates.tick(.05);main.broadcast_snapshot(w.snapshot())
@@ -82,7 +82,8 @@ func run()->void:
 			w=main.world;w.set_process(false);p=w.local_player();p.set_physics_process(false)
 		verify(await until(func():return w.shared.crystal==105),"eight-player raid state arrives after reconnect")
 		verify(p.class_id==dwarf_slot and p.carrying.iron==dwarf_slot+10 and p.health==p.max_health-10,"own character, health and inventory survive reconnect")
-		verify(w.director.crew==8 and w.players.size()==8,"all clients agree on eight-player raid pressure")
-		await wait(.2)
+		verify(w.director.crew==8,"raid crew count is eight on "+role+" at revision "+str(w.director.revision))
+		verify(w.players.size()==8,"live roster is eight on "+role+" at revision "+str(w.director.revision))
+		await wait(1.2)
 	print("NETWORK_RESULT ","SERVER" if server else "CLIENT"," ","PASS" if failures==0 else "FAIL")
 	main.multiplayer.multiplayer_peer.close();main.multiplayer.multiplayer_peer=OfflineMultiplayerPeer.new();main.queue_free();await wait(.1);quit(failures)

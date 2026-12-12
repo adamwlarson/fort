@@ -1,0 +1,58 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fort · First-night art study</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;font:14px/1.5 var(--font-sans,system-ui,sans-serif);color:var(--foreground,CanvasText)}
+main{max-width:1180px;margin:auto}
+nav,.bar,.group{display:flex;align-items:center;gap:4px}
+nav,.bar{justify-content:space-between;flex-wrap:wrap;row-gap:8px}
+nav{margin-bottom:11px}.bar{margin-top:11px}
+button{display:block;font:inherit;font-size:13px;font-weight:550;cursor:pointer;background:none;color:var(--muted-foreground,GrayText);padding:6px 11px;border:1px solid transparent;border-radius:var(--radius,7px)}
+button[aria-pressed=true]{color:var(--foreground,CanvasText);border-color:var(--border,GrayText);background:var(--secondary,ButtonFace)}
+button:hover{color:var(--foreground,CanvasText);background:var(--muted,ButtonFace)}
+label{font-size:13px;display:flex;align-items:center;gap:5px;cursor:pointer;padding-right:2px}input{accent-color:var(--foreground,CanvasText);margin:0}
+figure{margin:0;display:grid;align-items:center;justify-items:center;aspect-ratio:16/9;overflow:hidden;border-radius:var(--radius,7px);background:var(--muted,ButtonFace)}
+img{width:100%;display:block}img[hidden],button[hidden]{display:none}
+.mono img{filter:grayscale(1)}p{font-size:13px;color:var(--muted-foreground,GrayText);margin:9px 0 0;min-height:3em}strong{color:var(--foreground,CanvasText);font-weight:600}
+@media(max-width:550px){button,label{font-size:12px}button{padding:5px 7px}.group{gap:1px}nav,.bar{row-gap:4px}p{min-height:4.5em}}
+@media(min-width:900px){main{margin-top:18px;margin-bottom:18px}}
+</style></head><body><main>
+<nav aria-label="Subject"><div id="subject" class="group">
+<button aria-pressed="true">North gate</button><button aria-pressed="false">Dwarves</button><button aria-pressed="false">Enemies</button>
+</div><label><input type="checkbox" id="mono">Grayscale</label></nav>
+<figure id="frame">
+<img src="Hearthhold-at-Night.png" alt="Painted idea for the night raid with the dwarf at the fire, a hound on the right and a kiln brute in the pass.">
+<img hidden src="CurrentGate.png" alt="Current Godot gameplay looking north with 14 raiders on the counter.">
+<img hidden src="CurrentSwarm.png" alt="Current gameplay when the crowd reaches the fire.">
+<img hidden src="Keepers.png" alt="Rear designs with a split cape, a bell, a boiler, and a feathered hood.">
+<img hidden src="CurrentKeepers.png" alt="Current four dwarves from the back in Godot.">
+<img hidden src="CurrentFaces.png" alt="Current four dwarves from the front in Godot.">
+<img hidden src="KilnThieves.png" alt="Vanguard front and back, a porcelain masked imp, an ember hound and a kiln brute.">
+<img hidden src="CurrentRaiders.png" alt="Current Raider, EmberRunner, Brute and Sapper in Godot.">
+</figure>
+<div class="bar"><div id="version" class="group"><button aria-pressed="true">Concept</button><button aria-pressed="false">Fort 35</button><button aria-pressed="false">Crowded raid</button></div></div>
+<p aria-live="polite"><strong id="lead"></strong> <span id="note"></span></p>
+</main><script>
+const $=id=>document.getElementById(id), subjects=Array.from($('subject').children), versions=Array.from($('version').children);
+const notes=[
+['Painted target.','Follow the pale masks from the gate to the hound on the right. This study opens up the approach, spreads out the pack and omits the HUD.'],
+['Live game.','Look through the opening just above the Vanguard. The enemies blend into the trees, and bright trim competes with the hearth.'],
+['Live game, 68 raiders active.','At the fire, bodies overlap. This is the view the new masks and windups must survive.'],
+['Rear-view concepts.','Look for the split cloak, bell arch, offset boiler and swept feather. Try identifying all four in grayscale.'],
+['Godot models from behind.','The Engineer’s uneven tanks already stand out. The heroes share a similar stance and shoulder width.'],
+['Godot models from the front.','Keep the distinct beards, goggles, hoods and expressions. Carry that personality through to the back.'],
+['The Kiln Thieves.','The dwarves set a turquoise diamond in brass. An orange ember burns through the same shape in a broken ceramic mask.'],
+['Godot enemy models.','The runner is the second figure. A four-legged gait would give it a different outline from every other attacker.']
+];
+let s=0,v=0;
+function draw(){
+ if(s===2&&v===2)v=1;
+ versions[2].hidden=s===2;versions[2].textContent=s===1?'Current faces':'Crowded raid';
+ [subjects,versions].forEach((row,j)=>row.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===(j?v:s)))));
+ const id=s*3+v;Array.from($('frame').children).forEach((x,i)=>x.hidden=i!==id);
+ $('lead').textContent=notes[id][0];$('note').textContent=notes[id][1];
+}
+subjects.forEach((b,i)=>b.onclick=()=>{s=i;if(v===2)v=0;draw()});
+versions.forEach((b,i)=>b.onclick=()=>{v=i;draw()});
+$('mono').onchange=e=>$('frame').classList.toggle('mono',e.target.checked);
+draw();
+</script></body></html>

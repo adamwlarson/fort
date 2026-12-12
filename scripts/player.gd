@@ -13,12 +13,13 @@ var carry_limit := 18
 var travel_mode := 0
 var ability_cooldown := 0.0
 var attack_cooldown := 0.0
+var attack_buffer:=0.0
 var rally_time := 0.0
 var down_time := 0.0
 var invulnerable := 0.0
 var mounted_ballista := -1
 var look_yaw := 0.0
-var look_pitch := -0.40
+var look_pitch := -0.235
 var visual_root: Node3D
 var camera_pivot: Node3D
 var camera: Camera3D
@@ -47,6 +48,21 @@ var remote_moving := false
 var dash_time := 0.0
 var world: Node3D
 var mount_visual: Node3D
+var mount_rig:Skeleton3D
+var saddle_bone:=-1
+var dwarf_visual:Node3D
+var last_heading:=PI
+var turn_weight:=0.
+var landing:=0.
+var airborne_hold:=0.
+var hoof_dust:CPUParticles3D
+var hoof_phase:=-1.
+var hoof_gait:=""
+const HOOF_CONTACTS:={"Walk":[.0,.25,.5,.75],"Trot":[.0,.5],"Gallop":[.0,.116,.426,.542]}
+var sprinting:=false
+var marching_backward:=false
+const STRIDE:={"Walk":2.56,"Run":3.16,"March":2.18}
+const SEAT_OFFSETS:=[.373,.337,.35,.357]
 var weapon := "Axe"
 var owned_weapons:PackedStringArray=["Axe"]
 var equipment:Dictionary={}
@@ -118,6 +134,7 @@ func _ready() -> void:
 	visual_root = Node3D.new()
 	add_child(visual_root)
 	var dwarf:Node3D=FortArt.dwarf(class_id)
+	dwarf_visual=dwarf
 	# The authored rig faces +Z, matching visual_root's movement heading.
 	dwarf.rotation.y = 0
 	visual_root.add_child(dwarf)
@@ -137,12 +154,12 @@ func _ready() -> void:
 	camera_pivot.position.y = 1.3
 	add_child(camera_pivot)
 	var arm := SpringArm3D.new()
-	arm.spring_length = 6.2
+	arm.spring_length = 5.78
 	arm.margin = 0.25
 	arm.collision_mask = 1
 	camera_pivot.add_child(arm)
 	camera = Camera3D.new()
-	camera.fov = 66
+	camera.fov = 62
 	camera.near = 0.08
 	arm.add_child(camera)
 	camera.current = is_local_player()
@@ -191,6 +208,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif mounted_ballista<0:world.cycle_weapon(self,step)
 		get_viewport().set_input_as_handled()
 		return
+	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_MIDDLE and not world.local_build_mode:
+		world.request_action("ping")
+	if event is InputEventKey and event.pressed and not event.echo and not world.local_build_mode and event.physical_keycode in [KEY_H,KEY_J]:
+		world.request_action("bell",{"restore":event.physical_keycode==KEY_H})
 	if event.is_action_pressed("jump"): jump_buffer = 0.15
 	if event.is_action_pressed("ability"): world.player_ability(self)
 	if event.is_action_pressed("travel"): world.cycle_travel(self)
@@ -207,8 +228,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("interact"):
 		world.player_interact(self)
 		interact_timer = 0.78
-	if event.is_action_pressed("attack"): _try_attack()
+	if event.is_action_pressed("attack"):
+		if not world.local_build_mode and attack_cooldown>0 and attack_cooldown<.15:attack_buffer=.16
+		_try_attack()
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode==KEY_V:world.construction.toggle_guide(self)
 		if event.physical_keycode==KEY_U:world.hud.hearth_menu.open_panel()
 		if event.physical_keycode==KEY_K:world.castle.menu.open_nearest()
 		if event.physical_keycode==KEY_G:world.hud.upgrade_menu.open_nearest()
@@ -229,23 +253,53 @@ func _footsteps(grounded:bool,vertical:float)->void:
 		was_airborne=true;fall_speed=minf(fall_speed,vertical);return
 	if was_airborne:
 		was_airborne=false
+		landing=clampf((-fall_speed-3.)/7.,0.,1.)
 		if wet and fall_speed<-5.0:FortParticles.wade(world,position,true)
 		elif fall_speed<-7.0:world.sound.play_at("step_stone" if position.y>FortGround.height(position.x,position.z)+.3 else "step_grass",position,-3.0,.8)
 		fall_speed=0.0;step_distance=0.0
 	if moved>1.5:return # A teleport is not a stride.
 	step_distance+=moved
-	# A dwarf's stride; the pony's is longer.
-	if step_distance<(2.6 if travel_mode==1 else 1.75):return
-	step_distance=0.0
+	# The horse has distinct hoof contacts on each of its three gaits.
+	if travel_mode==1 and is_instance_valid(mount_visual) and mount_visual.has_meta("paces"):
+		_hoofbeats(mount_visual.get_meta("paces"),wet)
+		return
+	# A footfall every half-cycle, retaining small distances across physics ticks.
+	var step:=float(STRIDE.get(animation_player.current_animation,2.56))*.5
+	if step_distance<step:return
+	step_distance=fmod(step_distance,step)
 	if wet:FortParticles.wade(world,position)
 	elif travel_mode!=2 or is_local_player():
 		var stone:=position.y>FortGround.height(position.x,position.z)+.3
-		var pitch:=.8 if travel_mode==1 else 1.0
 		if is_local_player():world.sound.play("step_stone" if stone else "step_grass",-14.0)
-		else:world.sound.play_at("step_stone" if stone else "step_grass",position,-6.0,pitch,26.0)
+		else:world.sound.play_at("step_stone" if stone else "step_grass",position,-6.,1.,26.)
+
+func _hoofbeats(horse:AnimationPlayer,wet:bool)->void:
+	var gait:=horse.current_animation
+	if not HOOF_CONTACTS.has(gait):
+		hoof_phase=-1.
+		return
+	var phase:=horse.current_animation_position/horse.current_animation_length
+	if gait!=hoof_gait:
+		hoof_gait=gait
+		hoof_phase=phase
+		return
+	var contacts:Array=HOOF_CONTACTS[gait]
+	for i in contacts.size():
+		var point:float=contacts[i]
+		# Count a crossed marker exactly once, including the loop boundary.
+		if fposmod(phase-point,1.)>=fposmod(phase-hoof_phase,1.):continue
+		if wet:
+			if step_distance>1.4:
+				FortParticles.wade(world,position)
+				step_distance=0.
+		else:
+			var paved:=position.y>FortGround.height(position.x,position.z)+.3
+			world.sound.play_at("hoof" if i%2==0 else "hoof_pair",position,-11. if paved else -15.,1.12 if paved else .89,30.)
+	hoof_phase=phase
 
 func _physics_process(delta: float) -> void:
 	attack_cooldown = maxf(0, attack_cooldown - delta)
+	attack_buffer=maxf(0,attack_buffer-delta)
 	ability_cooldown = maxf(0, ability_cooldown - delta)
 	rally_time = maxf(0, rally_time - delta)
 	action_time = maxf(0, action_time - delta)
@@ -263,7 +317,10 @@ func _physics_process(delta: float) -> void:
 		visual_root.rotation.y = lerp_angle(visual_root.rotation.y, target_yaw, 1.0 - exp(-18.0 * delta))
 		return
 	camera_pivot.rotation = Vector3(look_pitch, look_yaw, 0)
-	camera.fov=lerpf(camera.fov,56.0 if aiming() else 66.0,1-exp(-8*delta))
+	var riding:=travel_mode==1 and health>0
+	camera_pivot.position.y=lerpf(camera_pivot.position.y,1.84 if riding else 1.3,1.-exp(-8.*delta))
+	var ride_fov:=3.5*smoothstep(6.,15.,Vector2(velocity.x,velocity.z).length()) if riding else 0.
+	camera.fov=lerpf(camera.fov,56.0 if aiming() else 62.0+ride_fov,1-exp(-8*delta))
 	camera.h_offset=lerpf(camera.h_offset,.85 if GameData.ranged(weapon) or mounted_ballista>=0 else 0.0,1-exp(-8*delta))
 	var can_act: bool = not world.menu_open and not world.ended and health > 0
 	if can_act:
@@ -275,7 +332,7 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_pressed("repair") and repair_timer <= 0:
 			world.player_repair(self)
 			repair_timer = 0.65
-		if Input.is_action_pressed("attack") and not world.local_build_mode: _try_attack()
+		if (Input.is_action_pressed("attack") or attack_buffer>0) and not world.local_build_mode: _try_attack()
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back") if can_act else Vector2.ZERO
 	var forward := aim_direction()
 	var right := Vector3(cos(look_yaw), 0, -sin(look_yaw))
@@ -353,32 +410,76 @@ func _animate(delta: float) -> void:
 	if GameData.ranged(weapon) and is_instance_valid(weapon_visual):
 		var ammo:=weapon_visual.find_child("LoadedAmmo*",true,false)
 		if ammo:ammo.visible=not (action_kind=="attack" and action_time>0.22 and action_time<0.93)
-	if not animation_player: return
-	if health <= 0:
+	if not animation_player:return
+	var speed:=Vector2(velocity.x,velocity.z).length()
+	# Keep the jump through its apex when vertical velocity briefly passes zero.
+	if is_on_floor():airborne_hold=0.
+	elif absf(velocity.y)>1.6:airborne_hold=.18
+	else:airborne_hold=maxf(0.,airborne_hold-delta)
+	var airborne:=airborne_hold>0.
+	var riding:=travel_mode==1 and is_instance_valid(mount_visual)
+	if riding:
+		if is_instance_valid(hoof_dust):
+			hoof_dust.emitting=health>0 and speed>6.5 and not airborne and position.y>=FortGround.WATER and position.y<FortGround.height(position.x,position.z)+.23
+		mount_visual.visible=health>0
+		if health<=0:visual_root.position=Vector3.ZERO
+	if health<=0:
 		if not animation_player.current_animation in ["Fall","Downed"]:
 			animation_player.speed_scale=1.0
 			animation_player.play("Fall",0.08);animation_player.queue("Downed")
 		return
-	if action_time <= 0:
-		var ground_speed := Vector2(velocity.x, velocity.z).length()
-		var moving := ground_speed > 0.3 if is_local_player() else remote_moving
-		var base_speed:float=GameData.class_data(class_id).speed
-		var clip := "Idle"
-		if moving:clip="Run" if ground_speed>base_speed*1.18 else "Walk"
-		if GameData.ranged(weapon) or weapon=="Pike":clip="March" if moving else "Aim"
-		if travel_mode == 1:clip="Ride"
-		elif absf(velocity.y)>1.6 and not is_on_floor():clip="Air"
-		if animation_player.current_animation != clip or not animation_player.is_playing(): animation_player.play(clip, 0.16)
-		# Cadence follows ground speed so slowed dwarves (aiming, working) take slower steps.
-		if clip=="Walk":animation_player.speed_scale=clampf(ground_speed/6.0,0.55,1.45)
-		elif clip=="March":animation_player.speed_scale=clampf(ground_speed/4.0,0.6,1.4)
-		elif clip=="Run":animation_player.speed_scale=clampf(ground_speed/8.2,0.8,1.4)
-		else:animation_player.speed_scale=1.0
 	if is_instance_valid(mount_visual):
-		FortArt.animate_mount(mount_visual, Time.get_ticks_msec() * 0.001, Vector2(velocity.x, velocity.z).length(), fuel > 0 and velocity.y > 0)
+		FortArt.animate_mount(mount_visual,Time.get_ticks_msec()*.001,speed,fuel>0 and velocity.y>0,airborne)
+	# Follow the turn with the shoulders, never the camera or physics capsule.
+	var heading:=visual_root.rotation.y
+	var yaw_rate:=angle_difference(last_heading,heading)/maxf(delta,.0001)
+	last_heading=heading
+	var bank:=clampf(-yaw_rate*.018,-.138,.138)*smoothstep(1.,6.,speed) if action_time<=0 else 0.
+	turn_weight=lerpf(turn_weight,bank,1.-exp(-11.*delta))
+	dwarf_visual.rotation.z=turn_weight
+	dwarf_visual.rotation.x=landing*.115
+	landing=move_toward(landing,0.,delta*5.)
+	if action_time>0:return
+	var prev:=animation_player.current_animation
+	var moving:=speed>(.22 if STRIDE.has(prev) else .59) if is_local_player() else remote_moving
+	var base_speed:float=GameData.class_data(class_id).speed
+	sprinting=speed>base_speed*(1.10 if sprinting else 1.19)
+	var clip:="Idle"
+	if moving:clip="Run" if sprinting else "Walk"
+	if GameData.ranged(weapon) or weapon=="Pike":clip="March" if moving else "Aim"
+	if riding:clip="Ride_Rush" if speed>5. else "Ride"
+	elif airborne:clip="Air"
+	if prev!=clip or not animation_player.is_playing():
+		var match_step:=STRIDE.has(prev) and STRIDE.has(clip)
+		var phase:=animation_player.current_animation_position/animation_player.current_animation_length if match_step else 0.
+		animation_player.play(clip,.12 if match_step else .10)
+		if match_step:animation_player.seek(phase*animation_player.current_animation_length)
+		elif riding and mount_visual.has_meta("paces"):
+			var pace:AnimationPlayer=mount_visual.get_meta("paces")
+			animation_player.seek((pace.current_animation_position/pace.current_animation_length)*animation_player.current_animation_length)
+	if STRIDE.has(clip):
+		# Match travel distance even when gathering buffs or wading slow the character.
+		var step_rate:=clampf(speed*animation_player.current_animation_length/STRIDE[clip],.28,3.95)
+		var forward_speed:=velocity.dot(visual_root.basis.z)
+		marching_backward=clip=="March" and forward_speed<(.14 if marching_backward else -.24)
+		animation_player.speed_scale=-step_rate if marching_backward else step_rate
+	elif riding and mount_visual.has_meta("paces"):
+		var mount_anim:AnimationPlayer=mount_visual.get_meta("paces")
+		animation_player.speed_scale=mount_anim.speed_scale*animation_player.current_animation_length/mount_anim.current_animation_length
+	else:animation_player.speed_scale=1.
+
+# The saddle is a real joint. The rider follows it through gait changes, jumps
+# and mounted actions. Offset the mount back to ground level in the same update.
+func _seat_rider()->void:
+	if not is_instance_valid(mount_rig) or health<=0 or saddle_bone<0:return
+	var seat:=mount_rig.get_bone_global_pose(saddle_bone).origin
+	var socket:=seat-Vector3.UP*float(SEAT_OFFSETS[role_id])
+	visual_root.position=visual_root.basis*socket
+	mount_visual.position=-socket
 
 func _try_attack() -> void:
 	if attack_cooldown > 0 or health <= 0: return
+	attack_buffer=0.0
 	attack_cooldown = GameData.WEAPONS[weapon].cooldown*FortStats.cooldown_multiplier(self)
 	if world.local_build_mode:
 		world.place_build()
@@ -408,6 +509,8 @@ func play_action(kind: String) -> void:
 		elif kind=="gather":clip="Gather";animation_player.speed_scale=1.0
 		elif kind in ["repair","construct"]:clip="Build";animation_player.speed_scale=1.0
 		elif kind=="ability":clip="Cast";animation_player.speed_scale=1.25;action_time=.8
+		# In the saddle the same work is done seated, legs staying on the pony.
+		if travel_mode==1 and animation_player.has_animation("Ride_"+clip):clip="Ride_"+clip
 		animation_player.play(clip, 0.06)
 		animation_player.seek(0, true)
 
@@ -436,7 +539,7 @@ func equip_weapon(kind:String)->void:
 			animation_player.advance(0)
 			var skeleton:Skeleton3D=equipment.skeleton
 			# Calibrate to the posed aiming hand so ranged weapons point along the dwarf's facing.
-			var held:Basis=skeleton.get_bone_global_pose(skeleton.find_bone("hand.R")).basis.orthonormalized()*FortEquipment.grip_basis()
+			var held:Basis=skeleton.get_bone_global_pose(skeleton.find_bone(equipment.hand.bone_name)).basis.orthonormalized()*FortEquipment.grip_basis()
 			weapon_visual.basis=held.inverse()
 			if kind=="Pike":weapon_visual.basis=weapon_visual.basis*Basis(Vector3.RIGHT,PI/2)
 
@@ -453,11 +556,35 @@ func set_travel_mode(mode: int) -> void:
 	if is_instance_valid(mount_visual):
 		mount_visual.get_parent().remove_child(mount_visual)
 		mount_visual.queue_free()
-	mount_visual = null
-	visual_root.position.y = 0.65 if mode == 1 else 0.0
-	if mode > 0:
-		mount_visual = FortArt.make_mount(mode)
+	mount_visual=null
+	mount_rig=null
+	hoof_dust=null
+	hoof_phase=-1.
+	hoof_gait=""
+	saddle_bone=-1
+	visual_root.position=Vector3.ZERO
+	step_distance=0.
+	if mode>0:
+		mount_visual=FortArt.make_mount(mode)
 		gear_root.add_child(mount_visual)
+		if mode==1:
+			var rigs:=mount_visual.find_children("*","Skeleton3D",true,false)
+			if not rigs.is_empty():
+				mount_rig=rigs[0]
+				saddle_bone=mount_rig.find_bone("saddle")
+				mount_rig.skeleton_updated.connect(_seat_rider)
+				_seat_rider()
+			if DisplayServer.get_name()!="headless":
+				hoof_dust=FortParticles.emitter("HoofDust",9,.46,FortParticles.quad(Vector2(.32,.28)))
+				hoof_dust.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				hoof_dust.position=Vector3(0,.05,-.55)
+				hoof_dust.spread=58.
+				hoof_dust.initial_velocity_min=.54
+				hoof_dust.initial_velocity_max=1.21
+				hoof_dust.gravity=Vector3(0,-1.2,0)
+				hoof_dust.scale_amount_curve=FortParticles.curve([.36,1.19,1.67])
+				hoof_dust.color_ramp=FortParticles.ramp([Color(.89,.71,.48,.41),Color(.73,.58,.41,.25),Color(.69,.58,.47,0.)])
+				mount_visual.add_child(hoof_dust)
 
 func set_health(value: float) -> void:
 	health = clampf(value, 0, max_health)

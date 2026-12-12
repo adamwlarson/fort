@@ -26,6 +26,12 @@ static func add_tree(world:FortWorld,id:int,species:String,pose:Transform3D)->vo
 	var node:=Node3D.new();node.name="HarvestTree%d"%id;node.position=pose.origin
 	world.resource_root.add_child(node)
 	var model:=FortArt.asset(spec.asset);model.name="TreeModel";model.basis=pose.basis;node.add_child(model)
+	# Hills beyond the playable foreground already have distant forest silhouettes.
+	# Keep late-game trees harvestable and animated but cull their fine crown geometry.
+	if DisplayServer.get_name()!="headless":
+		for part in model.find_children("*","MeshInstance3D",true,false):
+			part.visibility_range_end=296.
+			part.visibility_range_end_margin=16.
 	# Colliders use world scale; chopping removes this one tree, never the whole grove.
 	var trunk:=StaticBody3D.new();trunk.name="TreeTrunk";node.add_child(trunk)
 	var shape:=CollisionShape3D.new();var cylinder:=CylinderShape3D.new()

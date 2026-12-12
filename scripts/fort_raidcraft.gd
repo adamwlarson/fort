@@ -1,6 +1,8 @@
 class_name FortRaidcraft
 extends RefCounted
 
+const Vale=preload("res://scripts/fort_vale_raiders.gd")
+
 var world:FortWorld
 var projectiles:Array[Dictionary]=[]
 var blast_count:=0
@@ -15,6 +17,20 @@ func visual_tick()->void:
 
 func _init(owner_world:FortWorld)->void:world=owner_world
 
+## What a bombard raider shells: a dwarf in the open first, then towers, then walls.
+func aim(e:Dictionary)->Vector3:
+	if world.clock<float(e.get("aim_until",0.0)):
+		var hunted:FortPlayer=world.players.get(int(e.get("aim_player",-1)))
+		return hunted.position if hunted else e.aim_point
+	e.aim_until=world.clock+randf_range(.45,.6);e.aim_player=-1
+	# Bombwings are after the buildings; the lobbers and archers pick off dwarves.
+	var best:=26.0 if e.kind!="Bombwing" else 0.0
+	for p in world.players.values():
+		var distance:float=e.node.position.distance_to(p.position)
+		if p.health>0 and distance<best:best=distance;e.aim_player=p.peer_id;e.aim_point=p.position
+	if int(e.aim_player)<0:e.aim_point=target(e)
+	return e.aim_point
+
 func target(e:Dictionary)->Vector3:
 	var nearest:=INF;var goal:=Vector3.ZERO
 	for d in world.defenses.values():
@@ -26,14 +42,15 @@ func target(e:Dictionary)->Vector3:
 func arm(e:Dictionary)->void:
 	if float(e.get("fuse_at",0))>0:return
 	e.fuse_at=world.clock+1.6;e.moving=false;e.node.velocity=Vector3.ZERO
-	projectiles.append({"at":e.fuse_at,"pos":e.node.position,"radius":4.0,"damage":120.0,"owner":int(e.node.get_meta("enemy_id")),"demolish":true})
+	projectiles.append({"at":e.fuse_at,"pos":e.node.position,"radius":4.0,"damage":120.0*FortBalance.bite(world.wave),"owner":int(e.node.get_meta("enemy_id")),"demolish":true})
 	world.broadcast("recv_fx",[e.node.position,Color("#ff693f"),"","fuse",Vector3(int(e.node.get_meta("enemy_id")),0,0)])
 
 func simulate(_id:int,e:Dictionary,delta:float)->bool:
 	if e.kind=="Sapper":return float(e.get("fuse_at",0))>0
+	if e.kind=="Briarhart" or e.kind=="Gloamwing":return Vale.simulate(world,_id,e,delta)
 	if e.kind not in ["Cinderlobber","Bombwing","FireArcher"]:return false
 	var body:CharacterBody3D=e.node
-	var goal:=target(e)
+	var goal:=aim(e)
 	if e.kind=="Bombwing" and not FortHearthGrowth.sky_open(world,goal):goal=Vector3(0,FortCastle.BASE,0)
 	var offset:Vector3=goal-body.position;offset.y=0
 	var flying:bool=e.kind=="Bombwing"
@@ -43,27 +60,31 @@ func simulate(_id:int,e:Dictionary,delta:float)->bool:
 		if e.attack<=0:
 			e.attack=6.5 if flying else 4.8
 			var duration:=1.2 if flying else .95
-			projectiles.append({"at":world.clock+duration,"pos":goal,"radius":3.5 if flying else 2.8,"damage":50.0 if flying else 36.0,"owner":-1,"demolish":flying,"fire":not flying})
+			projectiles.append({"at":world.clock+duration,"pos":goal,"radius":3.5 if flying else 2.8,"damage":(50.0 if flying else 36.0)*FortBalance.bite(world.wave),"owner":-1,"demolish":flying,"fire":not flying})
 			world.broadcast("recv_fx",[body.position+Vector3.UP*(.2 if flying else 1.5),Color("#f29557"),"","bomb_drop" if flying else "enemy_shell",goal])
 	else:
-		var direction:Vector3=offset.normalized() if flying else FortSiege.route(world,e,goal)
-		var breach:int=e.get("breach",-1)
-		if not flying and world.defenses.has(breach) and body.position.distance_to(world.defenses[breach].node.position)<3:
-			# A wall reached while routing is a valid ranged siege target too.
+		var direction:Vector3=offset.normalized() if flying else world.horde.approach(_id,e,body,goal,int(e.get("aim_player",-1))>=0)
+		if not direction.is_finite():
+			# Whatever blocks the way in is a fair thing to shell.
 			if e.attack<=0:
 				e.attack=4.8
-				var point:Vector3=world.defenses[breach].node.position
-				projectiles.append({"at":world.clock+.95,"pos":point,"radius":2.8,"damage":36.0,"owner":-1,"fire":true})
+				var point:Vector3=e.shell_point
+				projectiles.append({"at":world.clock+.95,"pos":point,"radius":2.8,"damage":36.0*FortBalance.bite(world.wave),"owner":-1,"fire":true})
 				world.broadcast("recv_fx",[body.position+Vector3.UP*1.5,Color("#f29557"),"","enemy_shell",point])
-			body.velocity=Vector3.ZERO
-		else:body.velocity=direction*(8.1 if flying else 2.25)*(0.45 if e.slow>0 else 1.0);e.moving=true
+			body.velocity=Vector3.ZERO;e.moving=false
+		elif flying:body.velocity=direction*8.1*(0.45 if e.slow>0 else 1.0);e.moving=true
+		else:
+			world.horde._move(e,body,direction,delta,2.25)
+			if offset.length()>.1:body.rotation.y=lerp_angle(body.rotation.y,atan2(offset.x,offset.z),delta*6)
+			return true
 	if flying:
 		var altitude:=FortHearthGrowth.flight_height(world,body.position,goal)+sin(world.clock*2)*.2
 		if body.position.y<altitude-.6:body.velocity=Vector3.ZERO
 		body.velocity.y=clampf((altitude-body.position.y)*3,-8,8)
-	else:body.velocity.y-=22*delta
-	if flying:body.move_and_slide()
-	else:FortGround.walk(body)
+	if flying:body.position+=body.velocity*delta
+	elif not FortGround.standing(body):
+		# Standing and shelling costs nothing once its feet are down.
+		body.velocity.y-=22*delta;FortGround.walk(body)
 	if offset.length()>.1:body.rotation.y=lerp_angle(body.rotation.y,atan2(offset.x,offset.z),delta*6)
 	return true
 

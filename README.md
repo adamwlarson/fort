@@ -4,6 +4,12 @@ A playable Godot co-op survival build for one to eight dwarves. Gather by day, r
 
 ## Play
 
+**Fort 37 · Crown of the Vale** gives the forest a new canopy and turns the keep into a lantern-lit citadel. Hold **E** at a project sign to raise a wing, keep the crew working for double progress on every fourth stroke and press **U** at the fire to grow the keep. Watch for the Briarhart and Gloamwing after the first night. [Controls and release notes](RELEASE_NOTES_37.md) · [In-game captures and playtest](design/hearth-review/art37/PLAYTEST.md)
+
+**Fort 36 · The Kiln Thieves** brings fired-clay raiders, ember hounds and new animated equipment for every dwarf to the keep. Drag the character on the terrace to turn them. The lower HUD shows your class portrait and ability cooldown. [Release notes and controls](RELEASE_NOTES_36.md) · [In-game captures and playtest](design/hearth-review/art36/PLAYTEST.md)
+
+**Fort 35 · Hold the Hearth** adds offline solo play, a live dwarf selector, a new beacon keep and a three-part introductory siege. Read the gold floor compass, use **B → V** to find a tower site and hold **E** to build. At dawn, recover the lost bell casting and decide what to do with it. See the [quick start and release notes](RELEASE_NOTES_35.md) and [playtest results](design/hearth-review/BeaconTrials.csv).
+
 Fort 33 adds **wildlife and cooking**: twelve animals with their own temperaments and voices, from rabbits and deer near the hearth to sporeback tortoises and cinder salamanders in the outer biomes. Hunt them, deposit the game, and cook it at a buildable cooking pot into meals that restore health and give timed boosts. See [RELEASE_NOTES_33.md](RELEASE_NOTES_33.md).
 
 Fort 32 is a **new sky**: real sunrises and sunsets, lit clouds, a detailed moon and a second small one, the Milky Way, shooting stars and an aurora. See [RELEASE_NOTES_32.md](RELEASE_NOTES_32.md).
@@ -54,15 +60,15 @@ Fort 10 adds automatic UPnP router mapping, public-IP sharing and clearer connec
 
 Fort 9 adds eight hearth tiers, five seeded random biomes, endless nights and milestone bosses, three gathering pets, seven weapons, three towers, new raiders, random day events, building salvage, stronger physical hammer knockback, and safe resource respawns. See [RELEASE_NOTES_9.md](RELEASE_NOTES_9.md) for recipes and rules. The earlier solo/co-op balance support remains.
 
-Run `build/Fort.exe`. It contains the game data; Godot and Blender are not required to play. Alternatively, open `project.godot` in Godot 4.5.2 and press F5.
+Run `build/Fort36/Fort.exe` or extract `build/Fort36-Windows.zip` and run `Fort.exe`. The executable includes the game data. Alternatively, open `project.godot` in Godot 4.5.2 and press F5.
 
-Everyone must run **Fort 29**. The host chooses a UDP port (default **24567**) and selects **Host Fort** to open a lobby. For LAN play, share the active Ethernet/Wi-Fi address using **Copy IP**. For internet play, leave the **Internet hosting** checkbox on, wait for router status, then use **Copy Public IP**. Others enter that IP and the same port (or paste `IP:port`), select **Join Crew**, then **Ready Up**. The host selects **Start Expedition** when everyone is ready. One host plus up to seven guests can play. Character slots are unique: if your choice is taken, the host assigns a free one. There are four ability roles, with two character choices per role. Late joining a running expedition is supported.
+Choose **Play Solo** to stay offline. For multiplayer, everyone must run **Fort 36**. The host chooses a UDP port (default **24567**) and selects **Host Fort** to open a lobby. For LAN play, share the active Ethernet/Wi-Fi address using **Copy IP**. For internet play, open **Network settings** and enable **Internet hosting** before hosting, wait for router status, then use **Copy Public IP**. Others enter that IP and the same port (or paste `IP:port`), select **Join Crew**, then **Ready Up**. The host selects **Start Expedition** when everyone is ready. One host plus up to seven guests can play. Character slots are unique: if your choice is taken, the host assigns a free one. There are four ability roles, with two character choices per role. Late joining a running expedition is supported.
 
 - Same PC: join `127.0.0.1`.
 - Same LAN: join the host's local IPv4 address.
-- Internet: Fort requests a router mapping for the **chosen UDP port** through UPnP. If unavailable, manual UDP forwarding is still needed. Players join the host's public IPv4 address. Mapping does not bypass Windows Firewall, double NAT or carrier-grade NAT; there is no relay or matchmaking.
+- Internet: When enabled, Fort requests a router mapping for the **chosen UDP port** through UPnP. If unavailable, manual UDP forwarding is still needed. Players join the host's public IPv4 address. Mapping does not bypass Windows Firewall, double NAT or carrier-grade NAT; there is no relay or matchmaking.
 
-Connection attempts can be cancelled. Contacting the host and registering in its lobby each have a separate 15-second deadline and error message. **127.0.0.1 means this computer**, not another computer on your Wi-Fi. See `NETWORK_HELP.md` for troubleshooting and a read-only diagnostic script. A version in a new folder needs a firewall rule for that exact executable path. The game never changes Windows Firewall; enabling internet hosting requests a router UDP mapping and removes it on normal leave/exit. Uncheck the option for LAN-only / manual forwarding.
+Connection attempts can be cancelled. Contacting the host and registering in its lobby each have a separate 15-second deadline and error message. **127.0.0.1 means this computer**, not another computer on your Wi-Fi. See `NETWORK_HELP.md` for troubleshooting and a read-only diagnostic script. A version in a new folder needs a firewall rule for that exact executable path. The game never changes Windows Firewall; enabling internet hosting requests a router UDP mapping and removes it on normal leave/exit. Leave the option off for LAN play or manual forwarding.
 
 The host must stay in the game. Leaving the host ends the live session for everyone; **Save & return to title** preserves the expedition first. Closing the host window also attempts an exit checkpoint and stays open if saving fails. Manual saves and dawn autosaves remain separate. Saving does not pause the crew.
 

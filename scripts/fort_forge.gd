@@ -12,15 +12,13 @@ var tabs:TabContainer
 var weapon_upgrade_buttons:Array[Button]=[]
 
 func _ready()->void:
-	position=Vector2(185,80);size=Vector2(910,440)
+	position=Vector2(145,42);size=Vector2(990,636)
 	theme=FortInterface.theme()
-	var style:=FortInterface.frame(true)
-	style.set_content_margin_all(22)
-	add_theme_stylebox_override("panel",style)
+	FortInterface.panel(self,22)
 	var stack:=VBoxContainer.new();stack.add_theme_constant_override("separation",12);add_child(stack)
-	var heading:=Label.new();heading.text="THE WORKSHOP  /  WEAPONS & EQUIPMENT";heading.add_theme_font_size_override("font_size",25);stack.add_child(heading)
-	supply=Label.new();supply.add_theme_color_override("font_color",FortInterface.GOLD);stack.add_child(supply)
-	tabs=TabContainer.new();stack.add_child(tabs)
+	var heading:=Label.new();heading.text="The workshop";FortInterface.heading(heading,26);stack.add_child(heading)
+	supply=Label.new();supply.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;supply.max_lines_visible=2;supply.add_theme_color_override("font_color",FortInterface.GOLD);stack.add_child(supply)
+	tabs=TabContainer.new();tabs.size_flags_vertical=Control.SIZE_EXPAND_FILL;stack.add_child(tabs)
 	var weapon_tabs:=TabContainer.new();weapon_tabs.name="Weapons";tabs.add_child(weapon_tabs)
 	var row:HBoxContainer
 	for kind in GameData.WEAPON_ORDER:
@@ -31,8 +29,8 @@ func _ready()->void:
 		var card_style:=FortInterface.frame();card_style.set_content_margin_all(14);card.add_theme_stylebox_override("panel",card_style);row.add_child(card)
 		var content:=VBoxContainer.new();content.add_theme_constant_override("separation",8);card.add_child(content)
 		var icon:=FortIcon.new();icon.kind=kind;icon.custom_minimum_size=Vector2(48,48);content.add_child(icon)
-		var title:=Label.new();title.text=recipe.name;title.add_theme_font_size_override("font_size",19);content.add_child(title)
-		var desc:=Label.new();desc.text=recipe.desc;desc.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;desc.custom_minimum_size.y=78;desc.add_theme_font_size_override("font_size",13);desc.modulate=FortInterface.MUTED;content.add_child(desc)
+		var title:=Label.new();title.text=recipe.name;FortInterface.heading(title,18);content.add_child(title)
+		var desc:=Label.new();desc.text=recipe.desc;desc.size_flags_vertical=Control.SIZE_EXPAND_FILL;desc.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;desc.custom_minimum_size.y=78;desc.add_theme_font_size_override("font_size",13);desc.modulate=FortInterface.MUTED;content.add_child(desc)
 		var cost:=Label.new();cost.add_theme_font_size_override("font_size",13);cost.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;cost.custom_minimum_size.y=34;content.add_child(cost);costs.append(cost)
 		var button:=Button.new();button.custom_minimum_size.y=40;content.add_child(button);buttons.append(button)
 		button.pressed.connect(func():
@@ -49,7 +47,7 @@ func _ready()->void:
 		var button:=Button.new();button.custom_minimum_size.y=46;button.pressed.connect(func():world.request_action("craft_pack",{"level":i}));packs.add_child(button);pack_buttons.append(button)
 	relic_label=Label.new();relic_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;relic_label.custom_minimum_size=Vector2(820,80);packs.add_child(relic_label)
 	var pets:=FortPetMenu.new();pets.name="Gathering Pets";pets.world=world;tabs.add_child(pets)
-	feedback=Label.new();feedback.custom_minimum_size.y=22;feedback.add_theme_font_size_override("font_size",13);feedback.modulate=FortInterface.GOLD;stack.add_child(feedback)
+	feedback=Label.new();feedback.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;feedback.max_lines_visible=2;feedback.custom_minimum_size.y=22;feedback.add_theme_font_size_override("font_size",13);feedback.modulate=FortInterface.GOLD;stack.add_child(feedback)
 	var close:=Button.new();close.text="RETURN TO THE CREW   /   ESC";close.pressed.connect(world.toggle_pause);stack.add_child(close)
 	hide()
 
@@ -68,7 +66,7 @@ func _process(_delta:float)->void:
 		pack_buttons[i].disabled=not allowed
 		pack_buttons[i].text="OWNED" if p.backpack_level>i else ("CRAFT & EQUIP" if allowed else "NEED PREVIOUS PACK / SUPPLIES / HEARTH")
 	relic_label.text="CREW RELICS: "+(", ".join(p.relics) if not p.relics.is_empty() else "Discover guarded camps and hidden chests.")+"\nEmbermaul: +28 hammer damage / longer stun. Stormstring: 80 bolt damage.\nIronheart: +40 maximum health and 20% damage reduction.\nRelics stay for this run and are awarded to every crew member."
-	feedback.text=world.toast_text if world.toast_time>0 else "Fixed weapon prices for every class. Press C outside the workshop to switch owned weapons."
+	feedback.text=world.toast_text if world.toast_time>0 else "Press C outside the workshop to cycle through your equipment."
 	for i in GameData.WEAPON_ORDER.size():
 		var kind:String=GameData.WEAPON_ORDER[i]
 		var recipe:Dictionary=GameData.WEAPONS[kind]

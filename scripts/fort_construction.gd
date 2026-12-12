@@ -2,6 +2,34 @@ class_name FortConstruction
 extends RefCounted
 var world:FortWorld
 var range_ring:MeshInstance3D
+var suggested:=Vector3.INF
+
+# Offer a pair of flanking sites. Reuse the real placement validator, including
+# altered terrain, existing buildings and players occupying the suggested tile.
+func flank()->Vector3:
+	for lane in world.director.announced():
+		for depth in [8.5,7.0,6.5,11.5,13.0]:
+			for x in [-3.5,3.5,-4.0,4.0,-2.5,2.5]:
+				var spot:=Vector3(x,0,depth).rotated(Vector3.UP,lane*PI*.5)
+				spot.x=snappedf(spot.x,.5);spot.z=snappedf(spot.z,.5)
+				spot.y=world.castle.floor_at(spot)
+				if world.build_block_reason("Watchtower",spot,0).is_empty():return spot
+	return Vector3.INF
+
+func toggle_guide(p:FortPlayer)->void:
+	if not world.local_build_mode or world.build_tab!=0 or world.selected_build!=0:return
+	if suggested.is_finite():
+		suggested=Vector3.INF
+		return
+	suggested=flank()
+	if not suggested.is_finite():
+		world.show_toast("No open flank. Aim to place freely.")
+		return
+	var delta:=suggested-p.position
+	p.look_yaw=atan2(-delta.x,-delta.z)
+	p.look_pitch=-.35
+	world.toast_time=0
+
 func _init(w:FortWorld)->void:world=w
 static func pending(d:Dictionary)->bool:return float(d.get("work_total",0))>0
 static func foundation(d:Dictionary)->bool:return pending(d) and d.get("work_kind","")=="build"
@@ -18,7 +46,7 @@ func begin(id:int,owner_id:int,cost:Dictionary,kind:String)->void:
 	else:d.max_hp=float(GameData.RECIPES[d.kind].hp)*.3;d.hp=d.max_hp
 	world.broadcast("recv_full",[world.full_state()])
 func nearest(p:FortPlayer)->int:
-	var nearest_id:=-1;var distance:=3.8
+	var nearest_id:=-1;var distance:=4.65
 	for id in world.defenses:
 		var d:Dictionary=world.defenses[id]
 		if pending(d) and p.position.distance_to(d.node.position)<distance:
@@ -27,7 +55,7 @@ func nearest(p:FortPlayer)->int:
 func work(player_id:int,id:int)->void:
 	if not world.defenses.has(id):return
 	var d:Dictionary=world.defenses[id];var p:FortPlayer=world.players[player_id]
-	if not pending(d) or p.health<=0 or p.mounted_ballista>=0 or p.position.distance_to(d.node.position)>3.8 or not world._allow(player_id,"construction",.65):return
+	if not pending(d) or p.health<=0 or p.mounted_ballista>=0 or p.position.distance_to(d.node.position)>4.65 or not world._allow(player_id,"construction",.65):return
 	if d.kind=="Gatehouse" and foundation(d) and world.gates.occupied(d,true):
 		world.personal(player_id,"Keep clear of the gatehouse piers and arch while building. Work from beside the entrance.");return
 	d.work=minf(d.work_total,d.work+(2.0 if p.role_id==2 else 1.0)*FortBalance.work_multiplier(world.players.size())*world.castle.work_multiplier());d.work_revision+=1
@@ -90,15 +118,17 @@ func visual(d:Dictionary)->void:
 	if stage<0:return
 	var site:=Node3D.new();site.name="Worksite";d.node.add_child(site)
 	var width:=FortPlacement.wall_width(d.kind) if FortPlacement.is_wall(d.kind) else 2.4
-	site.add_child(Visuals.box(Vector3(width,.18,1.5),Color("#8d806c"),Vector3(0,.09,0)))
+	FortCastleArt.Crown.put(site,"course",Vector3.ZERO,0,Vector3(width/4.4,.32,1.76))
 	if foundation(d):FortArt.box_collider(site,Vector3(width,.8,.7),Vector3(0,.4,0))
 	if stage>=1:
-		var scaffold:=FortArt.asset("construction_scaffold")
-		if scaffold:site.add_child(scaffold);scaffold.scale.x=width/2.8
+		for side in [-1.,1.]:
+			FortCastleArt.Crown.put(site,"hoarding",Vector3(0,0,side*.82),0,Vector3(width/5.84,.6+.135*stage,.52))
 	if stage==2:
 		var partial:=FortArt.make_defense(d.kind,false);partial.scale.y=.55;site.add_child(partial)
 	if stage==0:
-		for x in [-1,1]:site.add_child(Visuals.box(Vector3(.1,1,.1),Color("#eac585"),Vector3(x*width*.5,.5,.5)))
+		for x in [-1,1]:
+			FortCastleArt.Crown.put(site,"pier",Vector3(x*width*.44,0,.51),0,Vector3.ONE*.45)
+	FortCastleArt.Crown.reveal(site)
 func draw_range()->void:
 	if not is_instance_valid(range_ring):
 		var mesh:=TorusMesh.new();mesh.inner_radius=.998;mesh.outer_radius=1.002;mesh.rings=160;mesh.ring_segments=4

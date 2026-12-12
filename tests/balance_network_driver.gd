@@ -31,6 +31,13 @@ func run()->void:
 		w.director.tick(w.director.pulse_end(1)-w.director.elapsed+.1)
 		await wait(2)
 		w._advance_phase();await wait(2)
+		var value:=w.expedition.seed_value
+		w.fort_health=0;w.broadcast("recv_end",[false])
+		await wait(.7)
+		main.retry_expedition()
+		verify(await until(func():return main.ready_peers.size()==3 and main.world.players.size()==4),"retry waits for fresh world acknowledgments")
+		verify(main.world.expedition.seed_value==value and main.world.wave==0,"host retry retains the map")
+		await wait(1.7)
 	else:
 		main._join();verify(await until(func():return is_instance_valid(main.world)),"late client loads expedition")
 		if not is_instance_valid(main.world):quit(1);return
@@ -47,6 +54,10 @@ func run()->void:
 			return false),"teammate knockdown replicates without reducing crew pressure")
 		verify(await until(func():return w.objective_text().contains("BREATHER")),"client HUD shows synchronized repair break")
 		verify(await until(func():return not w.is_night and not w.director.active),"dawn reliably clears assault state")
-		await wait(.3)
+		var value:=w.expedition.seed_value
+		var original:=w.get_instance_id()
+		verify(await until(func():return main.world.ended),"loss report arrives before restart")
+		verify(await until(func():return main.world.get_instance_id()!=original and main.world.expedition.seed_value==value and main.world.players.size()==4),"same map retry restores all peers")
+		await wait(.5)
 	print("NETWORK_RESULT ","SERVER" if server else "CLIENT"," ","PASS" if failures==0 else "FAIL")
 	main.multiplayer.multiplayer_peer.close();main.multiplayer.multiplayer_peer=OfflineMultiplayerPeer.new();main.queue_free();await wait(.1);quit(failures)

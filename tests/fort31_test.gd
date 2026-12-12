@@ -27,11 +27,11 @@ func run()->void:
 	w.director.start()
 	var base:=FortBalance.budget(5,1,1)
 	check(w.director.power>2.0 and w.director.total==roundi(base*w.director.power),"the night's threat budget is multiplied by the fort's pressure")
-	check(w.raid_cap()>FortBalance.active_cap(5,1) and w.raid_cap()<=140,"more raiders may be alive at once against a strong fort")
+	check(w.raid_cap()>FortBalance.active_cap(5,1) and w.raid_cap()<=FortBalance.SURGE_LIMIT,"more raiders may be alive at once against a strong fort")
 	check(w.director.status().contains("%") or w.director.pulse<0,"Siege Watch shows the bonus during an assault")
 	w._spawn_enemy("Raider",1.0)
 	var boosted:float=w.enemies[w.next_enemy_id-1].max_hp
-	check(boosted>(55+5*6)*1.3,"raiders are tougher against a strong fort (%d health)"%roundi(boosted))
+	check(boosted>(55+5*6)*1.3*FortBalance.toughness(5),"raiders are tougher against a strong fort (%d health)"%roundi(boosted))
 	var saved_state:=w.director.state();w.director.power=1.0;w.director.receive(saved_state)
 	check(is_equal_approx(w.director.power,float(saved_state.power)) or w.director.revision>=int(saved_state.revision),"guests receive the raid's pressure")
 	w.director.power=1.0;w.director.active=false
@@ -42,7 +42,7 @@ func run()->void:
 	w.wave=10
 	w._spawn_enemy("Raider",0.5);var plain:Dictionary=w.enemies[w.next_enemy_id-1]
 	w._spawn_enemy("Raider",0.5,"Ironhide");var iron:Dictionary=w.enemies[w.next_enemy_id-1]
-	check(iron.get("elite","")=="Ironhide" and is_equal_approx(iron.max_hp,plain.max_hp*2.6),"an Ironhide has 2.6 times the health")
+	check(iron.get("elite","")=="Ironhide" and is_equal_approx(iron.max_hp,plain.max_hp/FortBalance.toughness(w.wave)*2.6),"an Ironhide has 2.6 times the health")
 	check(iron.node.has_node("EliteCrest") and iron.node.has_node("EliteRing") and FortElites.title(iron)=="IRONHIDE RAIDER","it is marked with a crest, a ring and its name")
 	w._spawn_enemy("Raider",0.5,"Frenzied");var frenzy:Dictionary=w.enemies[w.next_enemy_id-1]
 	check(frenzy.speed>plain.speed*1.4 and float(frenzy.might)==1.5,"a Frenzied raider is faster and hits harder")

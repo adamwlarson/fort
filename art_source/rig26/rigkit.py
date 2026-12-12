@@ -208,6 +208,7 @@ class Animator:
         for pb in arm.pose.bones:
             pb.rotation_mode = 'QUATERNION'
         self.clips = []
+        self.specs = {}  # name -> (length, keys, loop, moves), so clips can be built from each other
 
     def set_neutral(self, bone, x=0.0, y=0.0, z=0.0):
         self.neutral[bone] = Euler((math.radians(x), math.radians(y), math.radians(z)), 'XYZ').to_quaternion()
@@ -236,6 +237,7 @@ class Animator:
         """keys: {bone: [(frame, (x,y,z) degrees), ...]}; moves: {bone: [(frame,(dx,dy,dz))]} in armature axes.
         Unlisted bones hold their neutral pose. Frames are 0..length; loops repeat the first key."""
         arm = self.arm
+        self.specs[name] = (length, keys, loop, moves)
         action = bpy.data.actions.new(name)
         arm.animation_data.action = action
         for pb in arm.pose.bones:

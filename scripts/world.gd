@@ -16,6 +16,10 @@ var tree_burst_count := 0
 var enemies: Dictionary = {}
 var defenses: Dictionary = {}
 var navigation_revision:=0
+## Something that blocks the way appeared or went at this spot: tell the raid's map.
+func nav_changed(pos:Vector3,radius:=4.5)->void:
+	navigation_revision+=1
+	if horde:horde.field.mark(pos,radius)
 ## Always holds every material, whatever dictionary is assigned (older saves, packets and
 ## fixtures know only the first five).
 var shared:Dictionary=GameData.stock({"wood":48,"stone":28}):
@@ -33,12 +37,16 @@ var gates:FortGates
 var battlements:FortBattlements
 var raiders:FortRaidcraft
 var director:FortRaidDirector
+var reduced_flash:=false
+var kiln:=preload("res://scripts/fort_kiln.gd").new()
+var initial_seed:=-1
 var expedition:FortExpedition
 var pets:FortPets
 var encounters:FortEncounters
 var castle:FortCastle
 var pieces:FortPieces
 var wildlife:FortWildlife
+var horde:FortHorde
 ## 0 towers, 1 gatehouse page, 2+ the building-piece categories.
 var build_tab:=0
 var saved_characters:Dictionary={}
@@ -52,6 +60,7 @@ var next_enemy_id := 1
 var next_defense_id := 1
 var snapshot_timer := 0.0
 var defense_timer := 0.0
+var defense_phase := 0
 var ended := false
 var local_build_mode := false
 var selected_build := 0
@@ -68,6 +77,12 @@ var toast_time := 0.0
 var clock := 0.0
 var cooldowns: Dictionary = {}
 var delayed_hits: Array[Dictionary] = []
+var fx_frame:=-1
+var fx_count:=0
+var fx_numbers:=0
+var fx_ring:TorusMesh
+var fx_chip:BoxMesh
+var fx_materials:Dictionary={}
 var ready_votes: Dictionary = {}
 var revive_progress: Dictionary = {}
 var environment: Environment
@@ -84,8 +99,15 @@ var focused_resource := -1
 var focus_ring: MeshInstance3D
 var focus_label: Label3D
 var readability:FortReadability
+## Frame-time accounting for tests/perf34_probe.gd: microseconds per section while `profiling`.
+var profiling:=false
+var perf:Dictionary={}
+func _lap(key:String,since:int)->int:
+	if not profiling:return 0
+	var now:=Time.get_ticks_usec();perf[key]=int(perf.get(key,0))+now-since;return now
 
 func _ready() -> void:
+	kiln.prepare(self)
 	player_root = _root("Players")
 	enemy_root = _root("Enemies")
 	defense_root = _root("Defenses")
@@ -93,6 +115,7 @@ func _ready() -> void:
 	_build_environment()
 	# The seed shapes the land, so the expedition exists before any of it is built.
 	expedition=FortExpedition.new(self)
+	if initial_seed>=0:expedition.configure(initial_seed)
 	FortArt.make_landscape(self)
 	FortArt.make_fort(self)
 	_build_resources()
@@ -113,6 +136,7 @@ func _ready() -> void:
 	castle.rebuild()
 	pieces=FortPieces.new(self)
 	wildlife=FortWildlife.new(self)
+	horde=FortHorde.new(self)
 	var ring_mesh:=TorusMesh.new()
 	ring_mesh.inner_radius=0.87
 	ring_mesh.outer_radius=0.92
@@ -141,6 +165,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	# Release sky resources held in statics so nothing outlives the renderer.
+	if horde:horde.field.finish()
 	FortVista.release(self)
 	FortGround.release(self)
 
@@ -193,7 +218,9 @@ func _build_resources() -> void:
 			var anim:AnimationPlayer
 			if kind=="wood":
 				var tree:Node3D=FortArt.asset(["elder_oak","pine_tree","birch_tree"][i%3])
-				tree.scale=Vector3.ONE*rng.randf_range(0.95,1.30)
+				var height:=rng.randf_range(.84,1.38)
+				var breadth:=height*(.97+.15*sin(7.74*i))
+				tree.scale=Vector3(breadth,height,breadth)
 				tree.rotation.y=rng.randf_range(0,TAU)
 				node.add_child(tree)
 				anim=FortPlayer.find_animation(tree)
@@ -246,7 +273,7 @@ func receive(method:String,args:Array) -> void:
 	if method=="recv_loot":sound.play("chest",-9);readability.loot.callv(args);return
 	if method=="recv_castle":castle.receive(args[0]);return
 	if method in ["recv_piece","recv_piece_gone","recv_piece_hp","recv_drop"]:pieces.callv(method,args);return
-	if method not in ["recv_player","recv_remove_player","recv_snapshot","recv_full","recv_resource","recv_defense","recv_remove_defense","recv_enemy","recv_enemy_hit","recv_enemy_dead","recv_action","recv_fx","recv_notice","recv_phase","recv_health","recv_teleport","recv_mount","recv_end","recv_loadout"]:return
+	if method not in ["recv_player","recv_remove_player","recv_snapshot","recv_full","recv_resource","recv_defense","recv_remove_defense","recv_enemy","recv_enemy_hit","recv_enemy_dead","recv_action","recv_fx","recv_notice","recv_warning","recv_phase","recv_health","recv_teleport","recv_mount","recv_end","recv_loadout"]:return
 	callv(method,args)
 
 func request_action(kind:String,data:Dictionary={}) -> void:
@@ -312,7 +339,7 @@ func recv_remove_player(id:int) -> void:
 func local_player() -> FortPlayer:
 	return players.get(multiplayer.get_unique_id())
 
-func snapshot() -> Dictionary:
+func snapshot(with_swarm:=true) -> Dictionary:
 	var roster:Dictionary={}
 	for id in players:
 		var p:FortPlayer=players[id]
@@ -323,7 +350,7 @@ func snapshot() -> Dictionary:
 		roster[id].merge(FortStats.state(p))
 		roster[id]["buffs"]=p.buffs.duplicate()
 	var swarm:Dictionary={}
-	for id in enemies:
+	for id in enemies if with_swarm else []:
 		var e:Dictionary=enemies[id]
 		swarm[id]={"pos":e.node.position,"yaw":e.node.rotation.y,"hp":e.hp,"attack":e.attack}
 		if e.kind=="Sapper":swarm[id]["armed"]=float(e.get("fuse_at",0))>0
@@ -335,7 +362,7 @@ func snapshot() -> Dictionary:
 		buildings[id].merge({"position":defenses[id].node.position,"rotation":defenses[id].node.rotation.y})
 		buildings[id].merge({"burning":defenses[id].get("burning",0.0),"charred":defenses[id].get("charred",false)})
 		buildings[id]["aim"]=defenses[id].get("aim",Vector3.FORWARD.rotated(Vector3.UP,defenses[id].node.rotation.y))
-	return {"players":roster,"enemies":swarm,"defenses":buildings,"shared":shared.duplicate(),"level":workshop_level,"crystals":lifetime_crystal,"fort":fort_health,"night":is_night,"wave":wave,"time":phase_time,"votes":ready_votes.size(),"hearth_level":hearth_level,"raid_spawned":raid_spawned,"progression":progression.state(),"raid":director.state(),"solo_rescue_wave":solo_rescue_wave,"expedition":expedition.state(),"pets":pets.state(),"encounters":encounters.state()}
+	return {"players":roster,"enemies":swarm,"defenses":buildings,"shared":shared.duplicate(),"level":workshop_level,"crystals":lifetime_crystal,"fort":fort_health,"night":is_night,"wave":wave,"time":phase_time,"votes":ready_votes.size(),"hearth_level":hearth_level,"raid_spawned":raid_spawned,"progression":progression.state(),"raid":director.state(with_swarm),"solo_rescue_wave":solo_rescue_wave,"expedition":expedition.state(),"pets":pets.state(),"encounters":encounters.state()}
 
 func full_state() -> Dictionary:
 	var state:=snapshot()
@@ -353,6 +380,9 @@ func full_state() -> Dictionary:
 	for id in enemies:
 		var e:Dictionary=enemies[id]
 		swarm.append([id,e.kind,e.node.position,e.max_hp,e.get("camp",-1),e.get("elite","")])
+		if e.has("vale_cast"):
+			if not state.has("vale_warnings"):state.vale_warnings=[]
+			state.vale_warnings.append([id,e.vale_cast,e.node.position,e.get("vale_finish",e.node.position),e.vale_at-clock])
 	state["swarm"]=swarm
 	state["ended"]=ended
 	state["victory"]=fort_health>0
@@ -367,7 +397,8 @@ func recv_full(state:Dictionary) -> void:
 	for id in state.resources:
 		recv_resource(int(id),int(state.resources[id]),false)
 	recv_snapshot(state)
-	if state.ended:recv_end(state.victory)
+	if not multiplayer.is_server():FortRaidcraft.Vale.sync_warnings(self,state.get("vale_warnings",[]))
+	if state.ended:recv_end(state.victory,director.summary)
 
 func recv_snapshot(state:Dictionary) -> void:
 	castle.receive(state.get("castle",{}))
@@ -417,6 +448,41 @@ func recv_snapshot(state:Dictionary) -> void:
 			progression.defense_visual(defenses[id])
 			if not local_player() or local_player().mounted_ballista!=id:FortBattlements.pose(defenses[id])
 
+## Host: the raid's positions for the other machines, 17 bytes a raider in packets of 64.
+## Raiders near a dwarf go out every time; the rest take turns, every other time.
+const SWARM_RECORD:=17
+var swarm_tick:=0
+func enemy_packets()->Array[PackedByteArray]:
+	swarm_tick+=1
+	var packets:Array[PackedByteArray]=[]
+	var buffer:=PackedByteArray();buffer.resize(64*SWARM_RECORD);var count:=0
+	for id in enemies:
+		var e:Dictionary=enemies[id]
+		if (int(id)+swarm_tick)%2==1 and not e.get("near",true):continue
+		var pos:Vector3=e.node.position
+		var at:=count*SWARM_RECORD
+		buffer.encode_u32(at,int(id))
+		buffer.encode_s16(at+4,clampi(roundi(pos.x*32.0),-32768,32767));buffer.encode_s16(at+6,clampi(roundi(pos.y*32.0),-32768,32767));buffer.encode_s16(at+8,clampi(roundi(pos.z*32.0),-32768,32767))
+		buffer.encode_u8(at+10,roundi(fposmod(e.node.rotation.y,TAU)/TAU*255.0))
+		buffer.encode_float(at+11,e.hp)
+		buffer.encode_u8(at+15,clampi(roundi(e.attack*20.0),0,255))
+		buffer.encode_u8(at+16,1 if e.kind=="Sapper" and float(e.get("fuse_at",0))>0 else 0)
+		count+=1
+		if count==64:packets.append(buffer.duplicate());count=0
+	if count>0:packets.append(buffer.slice(0,count*SWARM_RECORD))
+	return packets
+
+func recv_enemy_packet(packet:PackedByteArray)->void:
+	for at in range(0,packet.size()-SWARM_RECORD+1,SWARM_RECORD):
+		var e:Variant=enemies.get(packet.decode_u32(at))
+		if e==null:continue
+		var pos:=Vector3(packet.decode_s16(at+4),packet.decode_s16(at+6),packet.decode_s16(at+8))/32.0
+		# Walk to the new spot at the pace that gets there as the next report is due.
+		var since:=clampf(clock-float(e.get("heard",clock-.1)),.06,.4)
+		e.heard=clock;e.pace=(e.node as Node3D).position.distance_to(pos)/since
+		e.target=pos;e.yaw=packet.decode_u8(at+10)/255.0*TAU;e.hp=packet.decode_float(at+11);e.attack=packet.decode_u8(at+15)/20.0
+		e.warning_armed=packet.decode_u8(at+16)==1
+
 func recv_enemy_snapshot(state:Dictionary)->void:
 	for raw_id in state:
 		var id:=int(raw_id)
@@ -426,6 +492,7 @@ func recv_enemy_snapshot(state:Dictionary)->void:
 		enemies[id].warning_armed=bool(data.get("armed",false))
 
 func _process(delta:float) -> void:
+	var lap:=Time.get_ticks_usec() if profiling else 0
 	construction.draw_range()
 	clock+=delta
 	toast_time=maxf(0,toast_time-delta)
@@ -437,8 +504,10 @@ func _process(delta:float) -> void:
 	gates.tick(delta)
 	pieces.tick(delta)
 	_update_resource_focus()
+	lap=_lap("scene",lap)
 	_animate_enemies(delta)
 	raiders.visual_tick()
+	lap=_lap("animate",lap)
 	if ended:return
 	pets.tick(delta)
 	phase_time=maxf(0,phase_time-delta)
@@ -465,11 +534,13 @@ func _process(delta:float) -> void:
 	if ended:return
 	if is_night:
 		director.tick(delta)
+	lap=_lap("host",lap)
 	_simulate_enemies(delta)
+	lap=_lap("enemies",lap)
 	defense_timer-=delta
 	if defense_timer<=0:
-		defense_timer=0.8
-		_tick_defenses()
+		defense_timer=0.1;defense_phase=(defense_phase+1)%8
+		_tick_defenses(defense_phase)
 	for id in defenses.keys():
 		var d:Dictionary=defenses[id]
 		if d.temporary:
@@ -484,10 +555,12 @@ func _process(delta:float) -> void:
 			elif r.respawn<=0:r.respawn=5.0
 	if clock>=float(get_meta("vista_check",0.0)):
 		set_meta("vista_check",clock+1.0);FortVista.cull_buried(self)
+	lap=_lap("upkeep",lap)
 	snapshot_timer-=delta
 	if snapshot_timer<=0:
 		snapshot_timer=0.08
-		if get_parent().has_method("broadcast_snapshot"):get_parent().broadcast_snapshot(snapshot())
+		if get_parent().has_method("broadcast_snapshot"):get_parent().broadcast_snapshot(snapshot(false),enemy_packets())
+	lap=_lap("snapshot",lap)
 
 func _update_lighting(delta:float)->void:
 	var t:=1.0-clampf(phase_time/(night_length(wave) if is_night else day_length()),0,1)
@@ -497,18 +570,27 @@ func _advance_phase()->void:
 	ready_votes.clear()
 	if is_night:
 		director.finish()
+		director.forecast()
 		for id in enemies.keys():
 			if int(enemies[id].get("camp",-1))<0 and not FortEncounters.is_wild(int(enemies[id].get("camp",-1))) and enemies[id].kind!="Colossus":broadcast("recv_enemy_dead",[id])
 		broadcast("recv_phase",[false,wave,day_length()])
 		expedition.day_start()
 		for p in players.values():
 			if p.health>0:_set_health(p.peer_id,minf(p.max_health,p.health+35))
+		var report:=director.summary
+		broadcast("recv_notice",["DAWN   ·   %d defeated   ·   %d wood spent on repairs   ·   %d%% hearth left"%[report.get("kills",0),report.get("wood",0),roundi(fort_health/fort_max_health*100)]])
 		if autosave_enabled:save_expedition("autosave")
 	else:
 		raid_spawned=0
 		broadcast("recv_phase",[true,wave+1,night_length(wave+1)])
 		director.start()
 		expedition.night_start()
+
+func recv_warning(index:int,pulses:int,heading:String,lane:int,seconds:int)->void:
+	show_toast("ASSAULT %d / %d    ·    %s    ·    %ds"%[index,pulses,heading,seconds],seconds)
+	var bearing:=Vector3.BACK.rotated(Vector3.UP,lane*PI/2)
+	sound.play_at("night",bearing*14,-8.0,1.15,90.0)
+	if seconds>3:sound.play("deposit",-4)
 
 func recv_phase(night:bool,new_wave:int,seconds:float)->void:
 	is_night=night;wave=new_wave;phase_time=seconds
@@ -537,7 +619,7 @@ func resource_respawn_clear(r:Dictionary)->bool:
 func configure_opening_day()->void:
 	if multiplayer.is_server() and wave==0 and not is_night:
 		phase_time=180.0 if players.size()==1 else DAY_LENGTH
-		if players.size()==1:show_toast("SOLO / +30s preparation, +25% construction, one 8s rescue each night.",8)
+		show_toast("Follow the gold inlay. Your stockpile can fund two watchtowers.",6)
 
 func _allow(id:int,action:String,interval:float)->bool:
 	var key:="%d/%s"%[id,action]
@@ -551,6 +633,24 @@ func server_action(id:int,kind:String,data:Dictionary) -> void:
 	if kind in ["unstuck","unstuck_auto","unstuck_fall"]:FortRecovery.request(self,id,kind=="unstuck_auto",kind=="unstuck_fall");return
 	if p.health<=0:return
 	match kind:
+		"bell":expedition.resolve_bell(p,bool(data.get("restore",false)))
+		"ping":
+			if not _allow(id,"ping",2.0):return
+			var target:=p.position
+			var note:="Regroup"
+			var work:=construction.nearest(p)
+			if work>=0:
+				target=defenses[work].node.position
+				note="Help build"
+			elif is_night:
+				var enemy:=_nearest_enemy(p.position,18)
+				if enemy>=0:target=enemies[enemy].node.position
+				note="Danger"
+			for other in players.values():
+				if other.health<=0 and other.position.distance_to(p.position)<14:
+					target=other.position;note="Revive "+other.display_name;break
+			broadcast("recv_notice",["%s   ·   %s   ·   %s %dm from home"%[p.display_name,note,FortBalance.FRONT_NAMES[FortSiegeIndicators.sector(target)],target.length()]])
+			broadcast("recv_fx",[target+Vector3.UP*2,Color("#ffd277"),note.to_upper(),"ability"])
 		"castle_plan":
 			var target:Dictionary=data.get("target",{})
 			if target.has_all(["x","z","floor"]):castle.plan(id,str(data.get("from","")),{"x":int(target.x),"z":int(target.z),"floor":int(target.floor)},str(data.get("kind","")),int(data.get("revision",-1)),str(data.get("clearance_token","")))
@@ -622,7 +722,7 @@ func player_interact(_player:FortPlayer,held:=false)->void:
 		var rescue:=false
 		for ally in players.values():
 			if ally.health<=0 and _player.position.distance_to(ally.position)<2.7:rescue=true
-		if not rescue:
+		if not rescue and construction.nearest(_player)<0:
 			open_forge()
 			return
 	var gate_id:=gates.nearest(_player.position)
@@ -656,7 +756,7 @@ func _craft_weapon(id:int,kind:String)->void:
 	p.owned_weapons.append(kind)
 	broadcast("recv_loadout",[id,p.owned_weapons,kind,p.loadout_revision+1])
 	broadcast("recv_notice",["%s forged %s. Press C to switch weapons."%[p.display_name,recipe.name]])
-	broadcast("recv_fx",[Vector3(-4.6,1.5,0),Color("#efbd70"),"FORGED","build"])
+	broadcast("recv_fx",[FortHearthGrowth.workshop(self)+Vector3.UP,Color("#efbd70"),"FORGED","build"])
 
 func _equip_weapon(id:int,kind:String)->void:
 	var p:FortPlayer=players[id]
@@ -714,7 +814,7 @@ func _interact(id:int,held:=false,gate_id:=-1,gate_revision:=-1)->void:
 				ally.invulnerable=3.0
 				broadcast("recv_notice",["%s helped %s back up!"%[p.display_name,ally.display_name]])
 			return
-	if p.position.distance_to(Vector3(4.6,0,0))<3.2 and p.total_carried()>0:
+	if p.position.distance_to(FortHearthGrowth.STOCKPILE)<3.2 and p.total_carried()>0:
 		_deposit(id)
 		return
 	if expedition.interact(id) or progression.interact(id) or encounters.interact(id):return
@@ -746,7 +846,7 @@ func _update_resource_focus()->void:
 	if p and p.health>0 and not menu_open and not local_build_mode and not ended and p.mounted_ballista<0:
 		focused_resource=nearest_resource(p.position)
 	focus_ring.visible=focused_resource>=0
-	focus_label.visible=focused_resource>=0
+	focus_label.visible=focused_resource>=0 and not is_night
 	if focused_resource<0:return
 	var resource:Dictionary=resource_nodes[focused_resource]
 	var capacity:int=FortForestry.capacity(resource)
@@ -793,7 +893,7 @@ func recv_resource(id:int,amount:int,hit:bool)->void:
 	if not resource_nodes.has(id):return
 	var r:Dictionary=resource_nodes[id]
 	var previous:int=r.amount
-	if (previous>0)!=(amount>0):navigation_revision+=1
+	if (previous>0)!=(amount>0):nav_changed(r.node.position,3.0)
 	var destroyed:bool=hit and r.amount>0 and amount<=0 and FortForestry.is_tree(r)
 	r.amount=amount
 	var node:Node3D=r.node
@@ -801,6 +901,7 @@ func recv_resource(id:int,amount:int,hit:bool)->void:
 		var chunks:=ceili(float(amount)/float(FortForestry.capacity(r))*6.0)
 		for chunk in node.find_children("HarvestChunk_*","Node3D",true,false):
 			chunk.visible=chunk.name.get_slice("_",1).to_int()<chunks
+		if r.has("deposit"):FortGround.Deposits.show_chunks(r,chunks)
 		if hit and amount<previous:
 			FortParticles.mineral_hit(self,node.global_position,r.kind=="crystal")
 			if r.kind in ["crystal","aether"] or r.kind in GameData.RARE:sound.play_at("crystal",node.global_position+Vector3.UP,-6.0)
@@ -832,13 +933,19 @@ func _deposit(id:int)->void:
 	var p:FortPlayer=players[id]
 	var amount:=p.total_carried()
 	for kind in GameData.RESOURCES:shared[kind]=int(shared.get(kind,0))+int(p.carrying.get(kind,0))
-	lifetime_crystal+=int(p.carrying.crystal)
+	credit_crystals(int(p.carrying.crystal))
 	p.carrying={"wood":0,"stone":0,"crystal":0}
+	broadcast("recv_fx",[FortHearthGrowth.STOCKPILE+Vector3.UP,Color("#f2d18a"),"+%d to shared stock"%amount,"deposit"])
+
+# Only newly earned resources count. Moving, buying and refunding shared stock do not.
+func credit_crystals(amount:int)->void:
+	if amount<=0 or not multiplayer.is_server():return
+	lifetime_crystal+=amount
 	var level:=3 if lifetime_crystal>=20 else (2 if lifetime_crystal>=8 else 1)
 	if level>workshop_level:broadcast("recv_notice",["%s unlocked for everyone! Press T."%("Jetpacks" if level==3 else "Horses")])
-	workshop_level=level
-	broadcast("recv_fx",[Vector3(4.6,1.5,0),Color("#f2d18a"),"+%d to shared stock"%amount,"deposit"])
+	workshop_level=maxi(workshop_level,level)
 
+const RIDE_WORK_TURN:=-0.8
 func recv_action(id:int,kind:String,target:=Vector3.INF)->void:
 	if not players.has(id):return
 	var p:FortPlayer=players[id]
@@ -849,6 +956,8 @@ func recv_action(id:int,kind:String,target:=Vector3.INF)->void:
 		var toward:Vector3=target-p.position
 		if Vector2(toward.x,toward.z).length()>0.01:
 			p.visual_root.rotation.y=atan2(toward.x,toward.z)
+			# A rider works beside the pony's shoulder on the tool-hand side, so the pony stands half side-on.
+			if p.travel_mode==1 and kind=="gather":p.visual_root.rotation.y+=RIDE_WORK_TURN
 			p.target_yaw=p.visual_root.rotation.y
 	if kind=="attack" and not GameData.ranged(p.weapon):
 		sound.play_at("swing",p.position+Vector3.UP,-7)
@@ -899,7 +1008,7 @@ func _ability(id:int)->void:
 			for enemy_id in enemies.keys():
 				var e:Dictionary=enemies[enemy_id]
 				if p.position.distance_to(e.node.position)<6:
-					e.stun=2.0;e.taunt=id
+					e.stun=2.0;e.taunt=id;e.taunt_until=clock+8.0
 					_damage_enemy(int(enemy_id),65,(e.node.position-p.position).normalized())
 		1:
 			for ally in players.values():
@@ -927,6 +1036,7 @@ func _ability(id:int)->void:
 
 
 func toggle_build_mode()->void:
+	construction.suggested=Vector3.INF
 	local_build_mode=not local_build_mode
 	if not local_build_mode and is_instance_valid(preview):preview.hide()
 	if not local_build_mode:pieces.hide()
@@ -959,6 +1069,7 @@ func select_tab(tab:int)->void:
 	else:pieces.select(build_tab-2,pieces.index if pieces.tab==build_tab-2 else 0)
 
 func _update_preview()->void:
+	if not local_build_mode or selected_build!=0 or build_tab!=0:construction.suggested=Vector3.INF
 	var p:=local_player()
 	if not p or not local_build_mode or menu_open or p.health<=0:
 		if is_instance_valid(preview):preview.hide()
@@ -978,11 +1089,14 @@ func _update_preview()->void:
 	preview.show()
 	build_position=p.position+p.aim_direction()*4.3
 	build_position=Vector3(snappedf(build_position.x,0.5),castle.floor_at(build_position),snappedf(build_position.z,0.5))
+	if construction.suggested.is_finite():
+		if build_block_reason(kind,construction.suggested,build_rotation).is_empty():build_position=construction.suggested
+		else:construction.suggested=Vector3.INF
 	build_position=FortPlacement.snap(self,kind,build_position,build_rotation)
 	preview.position=build_position
 	preview.rotation.y=build_rotation
 	var reason:=build_block_reason(kind,build_position,build_rotation)
-	preview_valid=reason.is_empty() and can_afford(p,kind)
+	preview_valid=reason.is_empty() and can_afford(p,kind) and p.position.distance_to(build_position)<=6.0
 	var color:=Color(0.25,0.85,0.65,0.42) if preview_valid else Color(0.95,0.25,0.18,0.45)
 	var mat:=Visuals.material(color)
 	mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1017,7 +1131,7 @@ func build_block_reason(kind:String,pos:Vector3,rotation_y:float,_temporary:=fal
 	if hearth_level<int(GameData.RECIPES[kind].get("tier",1)):return "Requires Hearth tier %d"%GameData.RECIPES[kind].tier
 	if Vector2(pos.x,pos.z).length()>build_radius():return "Build within %dm of the hearth (upgrade to expand)"%build_radius()
 	if Vector2(pos.x,pos.z).length()<3.1:return "Keep the hearth clear"
-	if pos.distance_to(Vector3(4.6,0,0))<3 or pos.distance_to(FortHearthGrowth.workshop(self))<3:return "Keep the stockpile and workshop clear"
+	if pos.distance_to(FortHearthGrowth.STOCKPILE)<3 or pos.distance_to(FortHearthGrowth.workshop(self))<3:return "Keep the stockpile and workshop clear"
 	var footprint:=3.2 if kind=="Gatehouse" else (2.7 if kind=="Watchtower" else 2.0)
 	for obstacle in scenery_keepouts:
 		if FortGround.flat(pos,obstacle.pos)<footprint+obstacle.radius:return "Keep scenery and camp supplies clear"
@@ -1035,6 +1149,9 @@ func build_block_reason(kind:String,pos:Vector3,rotation_y:float,_temporary:=fal
 
 func place_build()->void:
 	if build_tab>=2:pieces.place_selected();return
+	if construction.suggested.is_finite() and local_player().position.distance_to(build_position)>6:
+		show_toast("Walk toward the marked site to build.",2)
+		return
 	if not preview_valid:
 		var reason:=build_block_reason(GameData.BUILD_ORDER[selected_build],build_position,build_rotation)
 		show_toast(reason if not reason.is_empty() else "Not enough in the shared stockpile. Deposit more at the stockpile (hold E).")
@@ -1068,7 +1185,7 @@ func _spawn_defense(kind:String,pos:Vector3,yaw:float,temporary:bool)->void:
 
 func recv_defense(id:int,kind:String,pos:Vector3,yaw:float,hp:float,temporary:bool)->void:
 	if defenses.has(id):return
-	navigation_revision+=1
+	nav_changed(pos)
 	var node:=FortArt.make_defense(kind)
 	node.name="Defense_%d"%id
 	node.set_meta("defense_id",id)
@@ -1085,7 +1202,7 @@ func recv_defense(id:int,kind:String,pos:Vector3,yaw:float,hp:float,temporary:bo
 
 func recv_remove_defense(id:int,quiet:=false)->void:
 	if not defenses.has(id):return
-	navigation_revision+=1
+	nav_changed(defenses[id].node.position)
 	for p in players.values():
 		if p.mounted_ballista==id:
 			p.mounted_ballista=-1
@@ -1159,9 +1276,11 @@ func _fire_ballista(id:int,direction:Vector3)->void:
 	FortBattlements.aim(d,direction)
 
 
-func _tick_defenses()->void:
+## One eighth of the defenses look for a target each tenth of a second (each still fires on
+## its old 0.8 second beat), so the whole fort never thinks on the same frame.
+func _tick_defenses(phase:=-1)->void:
 	for id in defenses.keys():
-		if not defenses.has(id):continue
+		if not defenses.has(id) or (phase>=0 and int(id)%8!=phase):continue
 		var d:Dictionary=defenses[id]
 		if FortConstruction.foundation(d):continue
 		if d.kind=="SentryCannon":FortCastleDefenses.tick_cannon(self,d);continue
@@ -1202,25 +1321,34 @@ func _spawn_enemy(requested_kind:="",requested_angle:=INF,elite:="")->bool:
 	if wave>=4 and id%13==0:kind="Bombwing";pos.y=5.8
 	if not requested_kind.is_empty():
 		kind=requested_kind;pos.y=5.8 if kind=="Bombwing" else (3.8 if kind=="Ashwing" else 0.0)
-	if hearth_level>=2 and expedition.terrain_enabled and FortTerrain.reserved(pos,expedition.seed_value):
-		# Keep the raid spawn out of the terrain volume and the narrow cave walls.
-		for attempt in 32:
+	if hearth_level>=2 and expedition.terrain_enabled and FortTerrain.reserved(pos,expedition.seed_value,4):
+		# Search inside the signalled arc. Never rotate a blocked spawn into another lane.
+		var center:=FortSiegeIndicators.sector(pos)*PI/2
+		for i in 33:
+			var alternate:=center+(i-16)*.047
+			pos.x=sin(alternate)*spawn_radius;pos.z=cos(alternate)*spawn_radius
 			if not FortTerrain.reserved(pos,expedition.seed_value,4):break
-			pos=pos.rotated(Vector3.UP,.07)
+			if i==32:return false
 	pos.y+=FortGround.height(pos.x,pos.z)
 	var hp:float=(135+wave*10 if kind=="Brute" else (40+wave*5 if kind=="Ashwing" else 55+wave*6))*(1.0+(hearth_level-1)*0.05)
 	if kind=="Shieldguard":hp*=2.0
 	if kind=="Hexer":hp*=1.3
 	if kind=="Prowler":hp*=.8
+	if kind=="Briarhart":hp*=1.85
+	if kind=="Gloamwing":hp*=1.30
 	raid_spawned+=1
 	# A bigger fort draws tougher raiders as well as more of them.
 	hp*=1.0+(director.power-1.0)*.4
+	# One of a horde is frail; a champion is as tough as it ever was.
 	if FortElites.KINDS.has(elite):hp*=float(FortElites.KINDS[elite].hp)
+	else:hp*=FortBalance.toughness(wave)
+	# A clean axe swing defeats one common raider on the introductory night.
+	if director.opening and director.active and kind=="Raider" and elite=="":hp=32.0
 	broadcast("recv_enemy",[id,kind,pos,float(hp),-1,elite])
 	return true
 
 func raid_cap()->int:
-	return mini(140,roundi(FortBalance.active_cap(wave,director.crew if director.active else maxi(1,players.size()))*(1.0+(director.power-1.0)*.4)))
+	return mini(FortBalance.SURGE_LIMIT,roundi(FortBalance.active_cap(wave,director.crew if director.active else maxi(1,players.size()))*(1.0+(director.power-1.0)*.4)))
 
 func frontier_radius()->float:
 	return [73.0,153.0,243.0][hearth_level-1] if hearth_level<=3 else 243.0+(hearth_level-3)*80.0
@@ -1238,6 +1366,7 @@ func set_hearth_level(level:int)->void:
 	if progression:progression.unlock_zones(level)
 	if encounters:encounters.unlock(level)
 	FortHearthGrowth.apply(self)
+	if castle:castle.rebuild()
 	# Newly opened land needs solid ground and its scenery seated before anyone walks out.
 	FortGround.ensure(self)
 
@@ -1271,6 +1400,8 @@ func recv_enemy(id:int,kind:String,pos:Vector3,hp:float,camp:=-1,elite:="")->voi
 	var col:=CollisionShape3D.new()
 	var capsule:=CapsuleShape3D.new()
 	capsule.radius=0.35;capsule.height=1.6
+	if kind=="Briarhart":capsule.radius=.45;capsule.height=1.9
+	if kind=="Gloamwing":capsule.radius=.4;capsule.height=1.25
 	if kind=="Chieftain":capsule.radius=.6;capsule.height=3.2
 	if kind=="Colossus":capsule.radius=.9;capsule.height=5.4
 	if kind in FortEncounters.CREATURES:capsule.radius=.6;capsule.height=1.6
@@ -1279,6 +1410,8 @@ func recv_enemy(id:int,kind:String,pos:Vector3,hp:float,camp:=-1,elite:="")->voi
 	if not animal.is_empty():capsule.radius=float(animal.radius);capsule.height=maxf(float(animal.height),float(animal.radius)*2.0)
 	col.shape=capsule;col.position.y=0.8
 	if not animal.is_empty():col.position.y=capsule.height*.5
+	if kind=="Briarhart":col.position.y=.95
+	if kind=="Gloamwing":col.position.y=1.2
 	if kind=="Chieftain":col.position.y=1.6
 	if kind=="Colossus":col.position.y=2.7
 	if kind in FortEncounters.DRAGONS:col.position.y=1.6
@@ -1293,9 +1426,14 @@ func recv_enemy(id:int,kind:String,pos:Vector3,hp:float,camp:=-1,elite:="")->voi
 	if kind in FortEncounters.DRAGONS:bar.position.y=4.1;bar.visibility_range_end=70
 	body.add_child(bar)
 	enemies[id]={"node":body,"visual":visual,"label":bar,"kind":kind,"hp":hp,"max_hp":hp,"target":pos,"yaw":0.0,"attack":0.0,"stun":0.0,"taunt":-1,"speed":1.8 if kind=="Brute" else 2.7,"moving":false}
-	if kind=="EmberRunner":enemies[id].speed=3.7
+	if kind=="EmberRunner":
+		enemies[id].speed=3.7
+		bar.position.y=1.42
+	kiln.bind(enemies[id])
 	if kind=="Sapper":enemies[id].speed=8.1
 	if kind=="Prowler":enemies[id].speed=4.7
+	if kind=="Briarhart":enemies[id].speed=3.15;enemies[id].aim_height=1.14;bar.position.y=2.98
+	if kind=="Gloamwing":enemies[id].speed=2.55;enemies[id].aim_height=1.28;bar.position.y=2.62
 	if kind=="Shieldguard":enemies[id].speed=2.1
 	enemies[id].merge({"camp":camp,"home":pos,"slow":0.0})
 	if FortElites.KINDS.has(elite):enemies[id].elite=elite;FortElites.dress(enemies[id])
@@ -1308,23 +1446,48 @@ func recv_enemy(id:int,kind:String,pos:Vector3,hp:float,camp:=-1,elite:="")->voi
 		elif kind in FortEncounters.DRAGONS:sound.play_at("dragon_roar",pos,2.0,1.0,140.0)
 		elif kind in ["Direwolf","Razorback","Prowler"]:sound.play_at("wolf",pos,-4.0)
 	if kind=="Chieftain":enemies[id].speed=2.0
+	# Nameplates never change; what the model is doing is tracked so it is only told on a change.
+	bar.text=(FortWildlife.title(enemies[id]) if enemies[id].get("fauna",false) else kind) if FortEncounters.is_wild(camp) else FortElites.title(enemies[id])
+	var rig:=FortPlayer.find_animation(visual)
+	if rig:rig.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	enemies[id].merge({"big":kind in ["Colossus","Chieftain"] or kind in FortEncounters.DRAGONS,"rigged":rig!=null,"anim":rig,"stride":1 if rig else 0,"pose":-1,"pose_at":0.0})
+
+## Enemies by eight-metre cell, rebuilt at most once a frame when something asks who is near.
+var enemy_cells:Dictionary={}
+var enemy_cells_frame:=-1
+func _index_enemies()->void:
+	var frame:=Engine.get_process_frames()
+	if enemy_cells_frame==frame and not enemy_cells.is_empty():return
+	enemy_cells_frame=frame;enemy_cells={}
+	for id in enemies:
+		var pos:Vector3=enemies[id].node.position
+		var cell:=Vector2i(floori(pos.x*.125),floori(pos.z*.125))
+		var list:Variant=enemy_cells.get(cell)
+		if list==null:enemy_cells[cell]=[id]
+		else:list.append(id)
+
+## Ids of the enemies that may be within radius of a point. Towers and blasts ask this instead
+## of walking the whole raid; callers still check the distance, and that the enemy still lives.
+func enemies_near(pos:Vector3,radius:float)->Array:
+	if enemies.size()<24:return enemies.keys()
+	_index_enemies()
+	var found:Array=[]
+	for x in range(floori((pos.x-radius)*.125),floori((pos.x+radius)*.125)+1):
+		for z in range(floori((pos.z-radius)*.125),floori((pos.z+radius)*.125)+1):
+			var list:Variant=enemy_cells.get(Vector2i(x,z))
+			if list!=null:found.append_array(list)
+	return found
 
 func _nearest_enemy(pos:Vector3,radius:float)->int:
 	var nearest:=-1
-	for id in enemies:
-		if enemies[id].get("fauna",false):continue
+	for id in enemies_near(pos,radius):
+		if not enemies.has(id) or enemies[id].get("fauna",false):continue
 		var distance:float=pos.distance_to(enemies[id].node.position)
 		if distance<radius:nearest=int(id);radius=distance
 	return nearest
 
 func _simulate_enemies(delta:float)->void:
-	# Local separation grid replaces all-pairs scans for the larger swarms.
-	var buckets:Dictionary={}
-	for other_id in enemies:
-		var pos:Vector3=enemies[other_id].node.position
-		var cell:=Vector2i(floori(pos.x/1.5),floori(pos.z/1.5))
-		if not buckets.has(cell):buckets[cell]=[]
-		buckets[cell].append(pos)
+	horde.tick(is_night,delta)
 	for id in enemies.keys():
 		if not enemies.has(id):continue
 		var e:Dictionary=enemies[id]
@@ -1336,6 +1499,8 @@ func _simulate_enemies(delta:float)->void:
 		if impulse.length()>.2:
 			body.move_and_collide(impulse*delta);e.impulse=impulse.move_toward(Vector3.ZERO,14*delta)
 		if e.stun>0:
+			if e.has("vale_cast"):FortRaidcraft.Vale.interrupt(self,int(id),e)
+			e.erase("swing_target")
 			e.moving=false
 			if FortEncounters.is_wild(int(e.get("camp",-1))):e.windup=0
 			continue
@@ -1349,70 +1514,8 @@ func _simulate_enemies(delta:float)->void:
 		if e.kind=="Ashwing":
 			_simulate_ashwing(e,delta)
 			continue
-		if pieces.siege(e,delta):continue
-		var target:=Vector3(0,FortCastle.BASE,0)
-		var ally:FortPlayer=null
-		var nearest:=8.0
-		for p in players.values():
-			if e.kind=="EmberRunner":break
-			var distance:float=body.position.distance_to(p.position)
-			if distance<nearest and p.health>0:
-				nearest=distance;ally=p;target=p.position
-		if ally:e.pursuit=ally.peer_id;e.pursuit_until=clock+6
-		elif e.kind!="EmberRunner" and clock<float(e.get("pursuit_until",0)) and players.has(int(e.get("pursuit",-1))):
-			var pursued:FortPlayer=players[int(e.pursuit)]
-			if pursued.health>0 and body.position.distance_to(pursued.position)<28:ally=pursued;target=pursued.position
-		var siege_target:=FortSiege.priority(self,e)
-		if siege_target>=0:target=defenses[siege_target].node.position;ally=null
-		var block_id:int=int(e.get("breach",-1)) if defenses.has(int(e.get("breach",-1))) else siege_target
-		if defenses.has(block_id) and FortGates.passable(defenses[block_id]):block_id=-1;e.breach=-1
-		if not defenses.has(block_id):block_id=-1
-		if block_id>=0:
-			var d:Dictionary=defenses[block_id]
-			var strike_reach:float=FortPlacement.wall_width(d.kind)*.5+.9 if FortPlacement.is_wall(d.kind) else 2.3
-			if body.position.distance_to(d.node.position)<strike_reach:FortSiege.strike(self,e,block_id);continue
-		var to_target:Vector3=target-body.position
-		to_target.y=0
-		var reach:=1.6 if ally else 2.45
-		if siege_target<0 and to_target.length()<reach and absf(target.y-body.position.y)<2.5:
-			e.moving=false
-			if e.kind=="Sapper":raiders.arm(e);continue
-			if e.attack<=0:
-				e.attack=1.2
-				if ally and absf(ally.position.y-body.position.y)<2.5:
-					_set_health(ally.peer_id,ally.health-(19 if e.kind=="Brute" else 9)*float(e.get("might",1.0)))
-				elif not ally:
-					damage_fort((24 if e.kind in ["Sapper","EmberRunner"] else 11)*float(e.get("might",1.0)))
-					broadcast("recv_fx",[body.position+Vector3.UP,Color("#ef9a64"),"","hit"])
-					if fort_health<=0:broadcast("recv_end",[false]);return
-			continue
-		# Route through one of four actual gaps instead of sliding through the walls.
-		var radius:=Vector2(body.position.x,body.position.z).length()
-		if radius>9.0 and target.length()<8:
-			var axis:=Vector3(signf(body.position.x),0,0) if absf(body.position.x)>absf(body.position.z) else Vector3(0,0,signf(body.position.z))
-			var portal:=axis*10.5
-			if body.position.distance_to(portal)<1.7:portal=axis*6.5
-			to_target=portal-body.position
-			to_target.y=0
-		var route_goal:=castle.travel_goal(body.position,target) if ally or absf(target.y-body.position.y)>2.5 else (castle.approach(body.position,body.position+to_target) if siege_target<0 else body.position+to_target)
-		var direction:=FortSiege.route(self,e,route_goal)
-		var separation:=Vector3.ZERO
-		var cell:=Vector2i(floori(body.position.x/1.5),floori(body.position.z/1.5))
-		for x in range(-1,2):
-			for z in range(-1,2):
-				for other_pos in buckets.get(cell+Vector2i(x,z),[]):
-					var away:Vector3=body.position-other_pos
-					if absf(away.y)>2:continue
-					away.y=0
-					if away.length_squared()>0.01 and away.length_squared()<0.8:separation+=away.normalized()*0.8
-		direction=(direction+separation).normalized()
-		body.velocity.x=direction.x*e.speed*(0.45 if e.slow>0 else 1.0)
-		body.velocity.z=direction.z*e.speed*(0.45 if e.slow>0 else 1.0)
-		body.velocity.y-=22*delta
-		FortRecovery.step_up(body,Vector3(body.velocity.x,0,body.velocity.z)*delta)
-		FortGround.walk(body)
-		body.rotation.y=lerp_angle(body.rotation.y,atan2(direction.x,direction.z),delta*8)
-		e.moving=true
+		horde.simulate(int(id),e,delta)
+		if ended:return
 
 func _simulate_ashwing(e:Dictionary,delta:float)->void:
 	var body:CharacterBody3D=e.node
@@ -1431,15 +1534,15 @@ func _simulate_ashwing(e:Dictionary,delta:float)->void:
 	body.velocity=offset.normalized()*3.5 if offset.length()>reach else Vector3.ZERO
 	if not diving and body.position.y<height-.6:body.velocity=Vector3.ZERO
 	body.velocity.y=clampf((height-body.position.y)*4,-5,5)
-	body.move_and_slide()
+	body.position+=body.velocity*delta
 	if offset.length()>0.1:body.rotation.y=lerp_angle(body.rotation.y,atan2(offset.x,offset.z),delta*8)
 	e.moving=true
 	if offset.length()<reach+0.15 and absf(body.position.y-target.y)<1.1 and e.attack<=0:
 		e.attack=2.8
 		e.dive_at=0.0
-		if ally:_set_health(ally.peer_id,ally.health-10)
+		if ally:_set_health(ally.peer_id,ally.health-10*FortBalance.bite(wave))
 		else:
-			damage_fort(12)
+			damage_fort(12*FortBalance.bite(wave))
 			if fort_health<=0:broadcast("recv_end",[false])
 		broadcast("recv_fx",[body.position,Color("#e5ae7a"),"DIVE","hit"])
 
@@ -1501,28 +1604,70 @@ func _steer_around_scenery(body:CharacterBody3D,direction:Vector3,id:int,enemy:D
 	return direction.rotated(Vector3.UP,side*PI*0.5)
 
 func _animate_enemies(delta:float)->void:
+	var remote:=not multiplayer.is_server()
+	var blend:=1.0-exp(-14.0*delta)
+	var camera:=get_viewport().get_camera_3d()
+	var eye:=camera.global_position if camera else Vector3.ZERO
+	var frame:=Engine.get_process_frames()
+	if kiln.running:
+		kiln.used=0
+		for hero in players.values():
+			if hero.is_on_floor() or absf(hero.position.y-FortCastle.BASE)<.075:kiln.contact(hero.position,.95)
 	for id in enemies:
 		var e:Dictionary=enemies[id]
 		var body:Node3D=e.node
-		if not multiplayer.is_server():
-			e.moving=body.position.distance_to(e.target)>0.04
-			body.position=body.position.lerp(e.target,1-exp(-14*delta))
-			body.rotation.y=lerp_angle(body.rotation.y,e.yaw,1-exp(-14*delta))
-		FortArt.animate_enemy(e.visual,clock+int(id)*0.3,e.attack>0.85,e.moving)
-		if e.moving and clock>=float(e.get("wade_at",0.0)):
+		if e.has("clay") and e.stride==1 and eye.distance_squared_to(body.position)<400:
+			kiln.contact(body.position,1.33 if e.kind=="Brute" else .86)
+		if remote:
+			var pos:=body.position
+			var target:Vector3=e.target
+			e.moving=pos.distance_squared_to(target)>.0016
+			if e.moving:
+				var gap:=pos.distance_to(target)
+				body.position=target if gap>6.0 else pos.move_toward(target,maxf(float(e.get("pace",0.0))*delta,gap*blend*.3))
+			body.rotation.y=lerp_angle(body.rotation.y,e.yaw,blend)
+		if e.has("flash_until"):FortFire.restore(e,clock)
+		# Skeletons are moved by hand: every frame up close, less often far off, not at all unseen.
+		var stride:int=e.stride
+		if stride>0 and (frame+int(id))%stride==0:(e.anim as AnimationPlayer).advance(delta*stride)
+		# A rigged model only needs telling when what it is doing changes; a few times a second
+		# is enough to notice a finished swing. Hundreds of raiders make every frame count.
+		var pose:=2 if e.attack>0.85 else (1 if e.moving else 0)
+		if pose==2 and e.pose!=2 and e.kind in ["Raider","EmberRunner"] and clock>=float(get_meta("foot_plant",0.0)):
+			var listener:=local_player()
+			if listener and body.position.distance_squared_to(listener.position)<100:
+				sound.play_at("step_stone",body.position,-5.0,.7,16.0)
+				set_meta("foot_plant",clock+.18)
+		if e.rigged and pose==int(e.pose) and clock<float(e.pose_at):continue
+		var starting_walk:bool=e.pose!=1 and pose==1
+		e.pose=pose
+		FortArt.animate_enemy(e.visual,clock+int(id)*0.3,pose==2,pose==1)
+		if e.has("clay"):
+			kiln.pose(e,pose==2,eye.distance_squared_to(body.position)<784)
+			if starting_walk and e.anim.current_animation=="Walk":
+				e.anim.seek(fposmod(float(id)*.381966,.91)*e.anim.current_animation_length,true)
+		if clock<float(e.pose_at):continue
+		e.pose_at=clock+randf_range(.2,.3)
+		if e.rigged:
+			var away:=eye.distance_squared_to(body.position)
+			var big:bool=e.big
+			if camera==null:e.stride=4
+			elif away>(240.0*240.0 if big else 130.0*130.0) or not camera.is_position_in_frustum(body.position+Vector3.UP):e.stride=0
+			else:e.stride=1 if away<30.0*30.0 or big else (2 if away<60.0*60.0 else 4)
+		if pose==1 and body.position.y<FortGround.WATER and clock>=float(e.get("wade_at",0.0)):
 			e.wade_at=clock+.5
-			if body.position.y<FortGround.WATER and FortGround.wet(body.position.x,body.position.z):FortParticles.wade(self,body.position,false,false)
-		FortFire.restore(e,clock)
-		e.label.text=(FortWildlife.title(e) if e.get("fauna",false) else e.kind) if FortEncounters.is_wild(int(e.get("camp",-1))) else FortElites.title(e)
+			if FortGround.wet(body.position.x,body.position.z):FortParticles.wade(self,body.position,false,false)
 		# Each animal calls now and then, in its own voice.
 		if e.get("fauna",false) and clock>=float(e.get("call_at",0.0)):
 			e.call_at=clock+randf_range(11.0,30.0)
 			sound.play_at(str(FortWildlife.SPECIES[e.kind].call),body.position+Vector3.UP*.5,-5.0,float(FortWildlife.SPECIES[e.kind].pitch),42.0)
+	if kiln.running:kiln.shadows.visible_instance_count=kiln.used
+	if clock<float(get_meta("defense_look",0.0)):return
+	set_meta("defense_look",clock+.2)
 	for d in defenses.values():
 		FortFire.visual(d)
 		var label:Label3D=d.node.get_node("Status")
 		label.text="%s · %d%%"%[d.kind,int(d.hp/d.max_hp*100)]
-		var p:=local_player()
 		label.visible=false
 
 func _damage_enemy(id:int,damage:float,knockback:=Vector3.ZERO,source:="player_damage",piercing:=false)->void:
@@ -1534,6 +1679,9 @@ func _damage_enemy(id:int,damage:float,knockback:=Vector3.ZERO,source:="player_d
 		if source in ["tower_damage","field_turret_damage"]:return
 		if clock<float(e.get("shell_until",0.0)):damage*=.3
 	if e.kind=="Shieldguard" and source in ["tower_damage","field_turret_damage"] and not piercing:damage*=.7
+	if e.has("vale_cast") and damage>0:
+		if (e.vale_cast=="song" and source=="player_damage") or knockback.length_squared()>=1.0:
+			FortRaidcraft.Vale.interrupt(self,id,e)
 	director.record(source,minf(e.hp,damage))
 	e.hp-=damage
 	var resistance:=.12 if e.kind=="Colossus" or e.kind in FortEncounters.DRAGONS else (.4 if e.kind in ["Brute","Chieftain","Shieldguard","Stonebear"] else 1.0)
@@ -1554,12 +1702,12 @@ func _damage_enemy(id:int,damage:float,knockback:=Vector3.ZERO,source:="player_d
 func recv_enemy_hit(id:int,hp:float,amount:float)->void:
 	if not enemies.has(id):return
 	enemies[id].hp=hp
-	FortFire.hit(enemies[id],clock)
+	if not reduced_flash:FortFire.hit(enemies[id],clock)
 	if enemies[id].get("fauna",false):sound.play_at("animal_hurt_large" if FortWildlife.SPECIES[enemies[id].kind].big else "animal_hurt_small",enemies[id].node.position+Vector3.UP*.5,-4.0,float(FortWildlife.SPECIES[enemies[id].kind].pitch))
 	elif randf()<.35:sound.play_at("enemy_hurt",enemies[id].node.position+Vector3.UP,-7.0,.75 if enemies[id].kind in ["Brute","Chieftain","Colossus","Stonebear"] else 1.0)
 	recv_fx(enemies[id].node.position+Vector3.UP*1.5,Color("#f5d3a0"),str(int(amount)),"hit")
 	var visual:Node3D=enemies[id].visual
-	var anim:=FortPlayer.find_animation(visual)
+	var anim:AnimationPlayer=enemies[id].anim
 	if anim and anim.has_animation("Hit"):anim.play("Hit",0.06)
 	var tween:=create_tween()
 	var previous:Tween=visual.get_meta("hit_tween") if visual.has_meta("hit_tween") else null
@@ -1572,7 +1720,11 @@ func recv_enemy_hit(id:int,hp:float,amount:float)->void:
 func recv_enemy_dead(id:int)->void:
 	if not enemies.has(id):return
 	var body:Node3D=enemies[id].node
-	var anim:=FortPlayer.find_animation(enemies[id].visual)
+	var anim:AnimationPlayer=enemies[id].anim
+	if enemies[id].has("vale_marker"):FortRaidcraft.Vale.clear_marker(enemies[id])
+	kiln.break_mask(self,enemies[id])
+	# The fallen are no longer stepped by hand; let the engine finish the death clip.
+	if anim:anim.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
 	if anim and anim.has_animation("Death"):anim.play("Death",0.08)
 	var big:bool=enemies[id].kind in ["Brute","Chieftain","Colossus","Stonebear","Emberdrake","Frostwyrm"]
 	if enemies[id].get("fauna",false):sound.play_at(str(FortWildlife.SPECIES[enemies[id].kind].call),body.position+Vector3.UP*.5,-3.0,float(FortWildlife.SPECIES[enemies[id].kind].pitch)*.8)
@@ -1620,7 +1772,7 @@ func recv_health(id:int,value:float,down:float)->void:
 	if not players.has(id):return
 	var p:FortPlayer=players[id]
 	if value<p.health and p.is_local_player():
-		hud.damage.color.a=0.28
+		hud.damage.color.a=.07 if reduced_flash else .28
 		sound.play("hit",-12)
 	if value<=0 and p.health>0:sound.voice(p,"down")
 	elif value<p.health-4:sound.voice(p,"hurt",.55)
@@ -1644,6 +1796,15 @@ func recv_teleport(id:int,pos:Vector3,protect:=true)->void:
 	if protect:p.invulnerable=4
 
 func recv_fx(pos:Vector3,color:Color,message:String,sfx:String,end:=Vector3.INF)->void:
+	if sfx=="crown_complete":
+		FortCastleArt.Crown.salute(self,pos,false)
+		sound.play_at("build_done",pos+Vector3.UP,0.,.92)
+		return
+	if message.begins_with("HEARTH TIER"):
+		var growth:=get_node_or_null("Hearthhold/HearthGrowth")
+		if growth:FortCastleArt.Crown.reveal(growth)
+		FortCastleArt.Crown.salute(self,Vector3.UP*FortCastle.BASE,true)
+	if sfx.begins_with("vale_"):FortRaidcraft.Vale.fx(self,pos,end,message,sfx);return
 	if sfx.begins_with("wild_"):
 		if sfx in ["wild_fire","wild_ice"]:sound.play_at("dragon_roar",pos,1.0,1.0,110.0)
 		elif sfx=="wild_impact":sound.play_at("slam",pos,-3.0)
@@ -1673,6 +1834,17 @@ func recv_fx(pos:Vector3,color:Color,message:String,sfx:String,end:=Vector3.INF)
 		tween.tween_property(bolt,"position",end,0.16)
 		tween.tween_callback(bolt.queue_free)
 		return
+	# A big raid lands hundreds of blows a second. Past the first few each frame, and far from
+	# the camera, the sparks and floating numbers are dropped; words are always shown.
+	var frame:=Engine.get_process_frames()
+	if frame!=fx_frame:fx_frame=frame;fx_count=0;fx_numbers=0
+	fx_count+=1
+	var camera:=get_viewport().get_camera_3d()
+	var distant:bool=camera!=null and camera.global_position.distance_squared_to(pos)>70.0*70.0
+	var number:=message.is_valid_int()
+	if number:
+		fx_numbers+=1
+		if distant or fx_numbers>5:message=""
 	if not message.is_empty():
 		var text:=Visuals.label_3d(message,color,0)
 		text.position=pos
@@ -1682,9 +1854,15 @@ func recv_fx(pos:Vector3,color:Color,message:String,sfx:String,end:=Vector3.INF)
 		tween.tween_property(text,"position:y",pos.y+1.0,0.95)
 		tween.tween_property(text,"modulate:a",0.0,0.95)
 		tween.chain().tween_callback(text.queue_free)
+	if (distant or fx_count>10) and sfx!="ability":return
 	_ring(pos,color,4.0 if sfx=="ability" else 0.8,0.5)
+	if fx_count>4:return
+	if fx_chip==null:fx_chip=BoxMesh.new();fx_chip.size=Vector3.ONE*0.10
+	var chip_material:StandardMaterial3D=fx_materials.get(color)
+	if chip_material==null:
+		chip_material=Visuals.material(color);fx_materials[color]=chip_material
 	for i in 5:
-		var chip:=Visuals.box(Vector3.ONE*0.10,color,pos)
+		var chip:=MeshInstance3D.new();chip.mesh=fx_chip;chip.material_override=chip_material;chip.position=pos
 		add_child(chip)
 		var dest:=pos+Vector3(randf_range(-0.8,0.8),randf_range(0.3,1.1),randf_range(-0.8,0.8))
 		var tween:=create_tween().set_parallel()
@@ -1693,11 +1871,10 @@ func recv_fx(pos:Vector3,color:Color,message:String,sfx:String,end:=Vector3.INF)
 		tween.chain().tween_callback(chip.queue_free)
 
 func _ring(pos:Vector3,color:Color,radius:float,duration:float)->void:
-	var mesh:=TorusMesh.new()
-	mesh.inner_radius=0.9;mesh.outer_radius=1
-	mesh.rings=24;mesh.ring_segments=6
+	if fx_ring==null:
+		fx_ring=TorusMesh.new();fx_ring.inner_radius=0.9;fx_ring.outer_radius=1;fx_ring.rings=24;fx_ring.ring_segments=6
 	var node:=MeshInstance3D.new()
-	node.mesh=mesh
+	node.mesh=fx_ring
 	var mat:=Visuals.material(Color(color,0.7))
 	mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1748,20 +1925,59 @@ func open_forge()->void:
 func save_expedition(slot:String)->bool:
 	var error:=FortSave.write_slot(slot,self)
 	save_status="Saved / "+FortSave.LABELS[FortSave.SLOTS.find(slot)]+" / "+Time.get_time_string_from_system() if error=="" else "Save failed: "+error
-	show_toast(save_status,5)
+	if slot!="autosave" or not error.is_empty():show_toast(save_status,5)
 	return error==""
+
+func opening_hint()->String:
+	var count:=0
+	for d in defenses.values():
+		if d.get("temporary",false):continue
+		if FortConstruction.foundation(d):
+			var player:=local_player()
+			if player and player.position.distance_to(d.node.position)>4.65:return "Move closer to the %s and hold E to build"%d.kind
+			return "Hold E beside the %s to finish building"%d.kind
+		if d.kind=="Watchtower":count+=1
+	var heading:=director.heading()
+	if local_build_mode and selected_build==0 and build_tab==0:
+		if construction.suggested.is_finite() and local_player():
+			var gap:=local_player().position.distance_to(construction.suggested)
+			return ("Move %dm closer"%ceili(gap-5.7) if gap>6 else "Click to place") + "   ·   Tower reach 17m   ·   V free aim"
+		return "V   Show a clear flank   ·   Click to place   ·   B to close"
+	if local_build_mode:return "Prepare "+heading+"  ·  Leave a path to the hearth"
+	var builder:=local_player()
+	if count==2 and builder and builder.role_id==3:
+		if can_afford(builder,"Watchtower"):return "Guard "+heading+"  ·  B then V for a third tower  ·  Enter to start"
+		return "Scout  ·  Gather for a third tower on "+heading+"  ·  Enter when ready"
+	if count>=2:return "Guard "+heading+"  ·  Save wood for repairs  ·  Enter to start"
+	if count==1:return "Guard "+heading+"  ·  Add a second tower or press Enter"
+	if local_player() and not can_afford(local_player(),"Watchtower"):return "Gather wood and stone  ·  Hold E to bank them at the stockpile"
+	return "Prepare "+heading+"  ·  Press B to build a watchtower"
 
 func objective_text()->String:
 	for e in enemies.values():
 		if e.kind=="Colossus":return "COLOSSUS / %d%% HEALTH\nDodge the slam. It does not retreat at dawn."%ceili(e.hp/e.max_hp*100)
-	if is_night:return director.status()+"\n%d enemies / %d-dwarf pressure"%[enemies.size(),director.crew]
+	if is_night:return director.status()+"    ·    %d raiders"%director.count()
+	var p:=local_player()
+	if p and p.position.length()>24:
+		var seconds:=ceili(p.position.length()/GameData.class_data(p.class_id).speed)
+		if phase_time<seconds+18:return "Dusk is close  ·  Head home now  ·  About %ds on foot"%seconds
+	if wave==0:return opening_hint()
+	if expedition.event_name=="Warband Scouts" and not expedition.event_claimed:return expedition.event_description()
+	if expedition.bell==FortExpedition.Bell.BROKEN:
+		return "%s  ·  Find the bell casting at the Lost Caravan to the north"%director.heading()
+	if expedition.bell==FortExpedition.Bell.CASTING:
+		return "%s  ·  Bring the casting to the bell above the castle sign"%director.heading()
 	if not expedition.event_name.is_empty():return expedition.event_name.to_upper()+" / "+expedition.event_description()
-	if wave==0 and clock<35:return "Hold E at trees and rocks. Deposit at the stockpile. B opens building."
 	if workshop_level<2:return "Deposit crystal for horses  %d / 8  ·  Enter when ready for night"%lifetime_crystal
 	if workshop_level<3:return "Deposit crystal for jetpacks  %d / 20  ·  Enter when ready"%lifetime_crystal
 	return "Workshop complete. Build, repair, and prepare for night. Enter when ready."
 
 func context_prompt(p:FortPlayer)->String:
+	if not is_night and expedition.bell==FortExpedition.Bell.CASTING and p.position.distance_to(expedition.bell_anchor())<3.8:
+		return "H   Restore bell for early warnings    ·    J   Trade for 24 wood"
+	var work_id:=construction.nearest(p)
+	if work_id>=0:return "HOLD E   %s %d%%   /   Crew can help   /   G project"%[defenses[work_id].kind,int(FortConstruction.fraction(defenses[work_id])*100)]
+
 	for record in castle.perimeter.get("segments",{}).values():
 		if not defenses.has(int(record.id)) and p.position.distance_to(record.pos)<4:return FortGlyphs.t("HOLD R   Rebuild wall breach   6{stone}  2{wood}")
 	if FortMerchant.nearest(self,p.position)!="":return "E / Trade at merchant tent for shared gold"
@@ -1770,11 +1986,9 @@ func context_prompt(p:FortPlayer)->String:
 	if p.mounted_ballista>=0:return "HOLD CLICK fire ballista   /   E dismount"
 	for ally in players.values():
 		if ally.health<=0 and p.position.distance_to(ally.position)<2.7:return "HOLD E   Revive "+ally.display_name
-	if p.position.distance_to(Vector3(4.6,0,0))<3.2 and p.total_carried()>0:return "E   Deposit pack into SHARED stockpile"
+	if p.position.distance_to(FortHearthGrowth.STOCKPILE)<3.2 and p.total_carried()>0:return "E   Deposit pack into SHARED stockpile"
 	if p.position.distance_to(FortHearthGrowth.workshop(self))<3.2:return "E   Open WORKSHOP   /   Craft & equip weapons"
 	if castle.prompt(p)!="":return castle.prompt(p)
-	var work_id:=construction.nearest(p)
-	if work_id>=0:return "HOLD E   %s %d%%   /   Crew can help   /   G project"%[defenses[work_id].kind,int(FortConstruction.fraction(defenses[work_id])*100)]
 	var gate_id:=gates.nearest(p.position)
 	if gate_id>=0:
 		var gate:Dictionary=defenses[gate_id]
@@ -1784,16 +1998,19 @@ func context_prompt(p:FortPlayer)->String:
 	if wild_chest>=0:return "TREASURE CLAIMED BY CREW" if encounters.sites[wild_chest].phase=="claimed" else "E / Wilderness treasure — defeat guardians first (no key cost)"
 	if chest>=0:return "E   Chest / 2 shared crystal   ·   Defeat guards first" if not progression.sites[chest].opened else "CHEST CLAIMED BY CREW"
 	if _nearest_defense(p.position,"Ballista",3.0)>=0:return "E   Mount ballista   /   G upgrade   /   R repair"
-	if _nearest_defense(p.position,"",4)>=0:return "G   Upgrade defense   /   R repair"
-	if p.position.length()<5 and not is_night:return "U   Hearth upgrades / expand frontier   ·   R repair"
+	var nearby:=_nearest_defense(p.position,"",4)
+	if nearby>=0:
+		if defenses[nearby].hp<defenses[nearby].max_hp:return "G   Upgrade defense   /   Hold R to repair"
+		return "G   Upgrade defense"
+	if p.position.length()<5 and not is_night and fort_health>=fort_max_health:return "U   Hearth upgrades / expand frontier"
 	var id:=nearest_resource(p.position)
 	if id>=0:
 		var r:Dictionary=resource_nodes[id]
 		var requirement:=FortForestry.requirement(r,p)
 		return requirement if not requirement.is_empty() else "HOLD E   %s / %s   ·   %d remaining"%[FortForestry.title(r),r.kind,r.amount]
 	if _nearest_defense(p.position,"Ballista",3.0)>=0:return "E   Mount ballista   /   Hold R repair"
-	if p.position.length()<9.5:return FortGlyphs.t("HOLD R   Repair hearth   1{wood}")
-	if _nearest_defense(p.position,"",3.5)>=0:return FortGlyphs.t("HOLD R   Repair defense   1{wood}")
+	if p.position.length()<9.5 and fort_health<fort_max_health:return FortGlyphs.t("HOLD R   Repair hearth   1{wood}")
+	if wave==0 and not is_night and not local_build_mode:return "Hold E to gather  ·  K castle plans  ·  Enter when ready"
 	return ""
 
 func direction_to_home(p:FortPlayer)->String:
@@ -1814,15 +2031,60 @@ func build_description()->String:
 	for resource in GameData.RESOURCES:cost[resource]=ceili(int(recipe.get(resource,0))*factor)
 	return "%s · %s\nBuild reach: %dm  ·  1–9 / 0 choose  ·  Q rotate\nCLICK place   B close   |   %s"%[kind,GameData.supplies_text(cost,true),int(build_radius()),"Valid placement" if preview_valid else "Blocked or missing resources"]
 
-func recv_end(victory:bool)->void:
+func recv_end(victory:bool,report:Dictionary={})->void:
 	if ended:return
-	if multiplayer.is_server():director.finish()
+	if multiplayer.is_server():
+		director.finish()
+		report=director.summary
 	ended=true
+	toast_time=0
 	if forge_open:toggle_pause()
 	local_build_mode=false
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
-	var panel:=hud.panel(Vector2(350,220),Vector2(580,260))
-	var stack:=VBoxContainer.new();stack.alignment=BoxContainer.ALIGNMENT_CENTER;stack.add_theme_constant_override("separation",20);panel.add_child(stack)
-	var title:=Label.new();title.text="THE HEARTH ENDURES" if victory else "THE FORT HAS FALLEN";title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;title.add_theme_font_size_override("font_size",32);stack.add_child(title)
-	var details:=Label.new();details.text="Ten nights survived. The crew brought everyone home." if victory else "Rally the crew. Build overlapping defenses and keep repairs going.";details.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;details.add_theme_font_size_override("font_size",16);stack.add_child(details)
-	var button:=Button.new();button.text="Return to title";button.custom_minimum_size.y=50;button.pressed.connect(func():return_to_menu.emit("Ready for another expedition."));stack.add_child(button)
+	var shade:=ColorRect.new()
+	shade.color=Color(.01,.025,.04,.64)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hud.add_child(shade)
+	var panel:=hud.panel(Vector2(290,144),Vector2(700,432))
+	panel.theme=FortInterface.theme()
+	panel.mouse_filter=Control.MOUSE_FILTER_STOP
+	FortInterface.panel(panel,30)
+	var stack:=VBoxContainer.new()
+	stack.alignment=BoxContainer.ALIGNMENT_CENTER
+	stack.add_theme_constant_override("separation",15)
+	panel.add_child(stack)
+	var badge:=Control.new()
+	badge.custom_minimum_size.y=39
+	badge.draw.connect(FortInterface.seal.bind(badge,victory))
+	stack.add_child(badge)
+	var title:=Label.new()
+	title.text="THE HEARTH ENDURES" if victory else "NIGHT %d   /   THE HEARTH FELL"%wave
+	title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	FortInterface.heading(title,27)
+	title.modulate=Color.WHITE
+	stack.add_child(title)
+	var details:=Label.new()
+	var side:=int(report.get("side",-1))
+	var line:String="First breach   ·   "+FortBalance.FRONT_NAMES[side] if side in range(4) else "No ground breach recorded"
+	var tip:="Guard the lit approach with two completed towers."
+	if report.get("runners",0)>0:tip="Intercept the ember trails before they reach the fire."
+	elif report.get("walls",0)>0:tip="Leave a defended gap to draw attackers away from the walls."
+	elif report.get("wood",0)==0:tip="Keep wood in reserve. Hold R beside the fire to repair."
+	details.text="The crew brought everyone home." if victory else "%s    /    %d rushers reached the fire\n%d defeated    ·    %d structure damage    ·    %d wood spent on repairs\n\n%s"%[line,report.get("runners",0),report.get("kills",0),report.get("walls",0),report.get("wood",0),tip]
+	details.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	details.add_theme_font_size_override("font_size",16)
+	details.add_theme_constant_override("line_spacing",6)
+	stack.add_child(details)
+	if not victory and multiplayer.is_server() and get_parent().has_method("retry_expedition"):
+		var retry:=Button.new()
+		retry.text="Restart day one  ·  Same map and crew  ·  Manual saves only"
+		retry.custom_minimum_size.y=48
+		FortInterface.action(retry,true)
+		retry.pressed.connect(get_parent().retry_expedition,CONNECT_DEFERRED)
+		stack.add_child(retry)
+	elif not victory:details.text+="\nThe host can restart with the same crew."
+	var button:=Button.new()
+	button.text="Return to title"
+	button.custom_minimum_size.y=44
+	button.pressed.connect(func():return_to_menu.emit("Ready for another expedition."))
+	stack.add_child(button)

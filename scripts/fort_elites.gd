@@ -14,7 +14,8 @@ const AURA := 9.0
 const FIRST_NIGHT := 8
 
 static func chance(night:int,power:float)->float:
-	return 0.0 if night<FIRST_NIGHT else clampf(.05+.012*(night-FIRST_NIGHT)+.12*(power-1.0),0.0,.3)
+	# As many champions a night as before the horde grew, not five times as many.
+	return 0.0 if night<FIRST_NIGHT else clampf(.05+.012*(night-FIRST_NIGHT)+.12*(power-1.0),0.0,.3)/FortBalance.HORDE
 
 static func cap(night:int,crew:int)->int:
 	return crew+1+int(maxi(0,night-FIRST_NIGHT)/5)
@@ -52,8 +53,15 @@ static func dress(e:Dictionary)->void:
 ## True when a living Warbanner stands close enough to shield this raider.
 static func shielded(world:FortWorld,e:Dictionary)->bool:
 	if e.get("elite","")=="Warbanner":return false
-	for other in world.enemies.values():
-		if other.get("elite","")=="Warbanner" and other.hp>0 and other.node.position.distance_to(e.node.position)<AURA:return true
+	# Every blow asks this, so the banner carriers are found once a frame, not once a blow.
+	var frame:=Engine.get_process_frames()
+	if int(world.get_meta("banner_frame",-1))!=frame:
+		var carriers:Array=[]
+		for other in world.enemies.values():
+			if other.get("elite","")=="Warbanner":carriers.append(other)
+		world.set_meta("banner_frame",frame);world.set_meta("banners",carriers)
+	for other in world.get_meta("banners",[]):
+		if other.hp>0 and is_instance_valid(other.node) and other.node.position.distance_to(e.node.position)<AURA:return true
 	return false
 
 ## Host only: what the crew earns for bringing one down.

@@ -19,7 +19,7 @@ var rooms:Array[Rect2]=[]
 var hearth_point:=Vector2.ZERO
 var hearth_outside:=false
 var marker_bounds:Array[Rect2]=[]
-var frame_style:StyleBoxFlat
+var frame_style:StyleBox
 ## Fort 30: the land itself, painted from the height field a few rows per frame.
 const RELIEF_SIZE:=256
 const RELIEF_EXTENT:=680.0
@@ -78,7 +78,7 @@ func set_mode(value:int)->void:
 	# Bigger maps also show resource patches; the standard one stays clean.
 	resources_enabled=mode in [1,2,3]
 	PANEL=Rect2(-RADIUS-5,-RADIUS-5,RADIUS*2+10,RADIUS*2+10)
-	position=Vector2(640,366) if mode==3 else Vector2(1280-RADIUS-12,RADIUS+14)
+	position=Vector2(694,366) if mode==3 else Vector2(1280-RADIUS-12,RADIUS+14)
 	refresh_time=0
 	if world.hud and mode==4:world.show_toast("Map hidden. Press M to show it again.",2.0)
 
@@ -197,7 +197,14 @@ func diamond(pos:Vector2,color:Color,extent:=4.0)->void:
 func _draw()->void:
 	var p:=world.local_player()
 	if not p:return
-	draw_style_box(frame_style,PANEL)
+	if mode==3:draw_style_box(frame_style,PANEL)
+	draw_circle(Vector2(0,2),RADIUS+8,Color("#060f1bcc"))
+	draw_circle(Vector2.ZERO,RADIUS+6,Color("#523c2d"))
+	draw_arc(Vector2.ZERO,RADIUS+5,0.,TAU,96,Color("#dfb56f"),1.45,true)
+	draw_circle(Vector2.ZERO,RADIUS+3,Color("#0b2133"))
+	for side in [-1.,1.]:
+		FortInterface.diamond(self,Vector2(side*(RADIUS+3),0),6.,FortInterface.JADE)
+	FortInterface.diamond(self,Vector2(0,-RADIUS-2),7.,FortInterface.GOLD)
 	draw_circle(Vector2.ZERO,RADIUS,Color(0.063,0.137,0.153,0.9 if mode<3 else 0.94))
 	if relief_texture:
 		var rim:=PackedVector2Array();var uvs:=PackedVector2Array()
@@ -205,13 +212,34 @@ func _draw()->void:
 			var at:=Vector2.from_angle(i*TAU/64)*(RADIUS-.6)
 			rim.append(at);uvs.append((origin+at*(RANGE/RADIUS)+Vector2.ONE*RELIEF_EXTENT)/(RELIEF_EXTENT*2.0))
 		draw_colored_polygon(rim,Color(1,1,1,.9),uvs,relief_texture)
-	draw_arc(Vector2.ZERO,RADIUS,0,TAU,64,Color("#748b83"),1.2,true)
-	caption(Vector2(-4,-RADIUS+15),"N",FortInterface.PAPER,11)
+	draw_arc(Vector2.ZERO,RADIUS,0,TAU,96,Color("#c1985d"),1.5,true)
+	for tick in 32:
+		var ray:=Vector2.UP.rotated(tick*TAU/32.0)
+		draw_line(ray*(RADIUS-1),ray*(RADIUS-(7 if tick%8==0 else 3)),FortInterface.GOLD if tick%8==0 else FortInterface.MUTED,1,true)
+	# Gold arcs are the forecast around home. Red dots remain live positions.
+	if not hearth_outside:
+		var home:=point(Vector3.ZERO)
+		var length:=minf(RADIUS-home.length()-3,52*RADIUS/RANGE)
+		if length>9:
+			for lane in world.director.announced():
+				var angle:=PI*.5-lane*PI*.5
+				draw_arc(home,length,angle-.74,angle+.74,20,Color("#ffc868"),2.5,true)
+				var tip:=home+Vector2.from_angle(angle)*length
+				draw_line(tip,tip-Vector2.from_angle(angle)*5,FortInterface.GOLD,3)
+	draw_circle(Vector2(0,-RADIUS+12),9,Color("#102127"))
+	caption(Vector2(-5,-RADIUS+17),"N",FortInterface.GOLD,13)
 	draw_line(Vector2(0,-RADIUS),Vector2(0,-RADIUS+5),FortInterface.PAPER,2)
 	for rect in rooms:
 		draw_rect(rect,Color("#293c3b"));draw_rect(rect,Color("#40534b"),false,1)
 	for patch in resources:draw_circle(patch.pos,2.6,GameData.resource_color(patch.kind).darkened(.15))
 	for pos in sites:diamond(pos,FortInterface.GOLD)
+	if not world.is_night and world.expedition.bell in [FortExpedition.Bell.BROKEN,FortExpedition.Bell.CASTING]:
+		var destination:=world.expedition.bell_anchor()
+		if world.expedition.bell==FortExpedition.Bell.BROKEN and world.encounters.sites.has(101):
+			destination=world.encounters.sites[101].chest.global_position
+		var marker:=point(destination).limit_length(RADIUS-10)
+		draw_arc(marker,7,0,TAU,20,Color("#ffe57b"),2,true)
+		diamond(marker,Color("#ffe57b"),4)
 	for group in threats:
 		var radius:=3.0 if group.count==1 else 4.5
 		draw_circle(group.pos,radius,Color("#ef9681"))
@@ -220,8 +248,8 @@ func _draw()->void:
 		var dir:=hearth_point.normalized();var side:=dir.orthogonal()*4
 		draw_colored_polygon(PackedVector2Array([hearth_point+dir*7,hearth_point-dir*3+side,hearth_point-dir*3-side]),FortInterface.GOLD)
 	else:
-		draw_rect(Rect2(hearth_point-Vector2(4,4),Vector2(8,8)),FortInterface.GOLD)
-		draw_rect(Rect2(hearth_point-Vector2(2,2),Vector2(4,4)),Color("#102327"))
+		diamond(hearth_point,FortInterface.GOLD,7)
+		diamond(hearth_point,Color("#102327"),3)
 	for member in crew:
 		var color:Color=Color("#ff9c87") if member.down else GameData.class_data(member.class_id).color.lightened(.35)
 		draw_circle(member.pos,6,Color("#102327"))
@@ -233,8 +261,11 @@ func _draw()->void:
 	var forward:=Vector2(-sin(p.look_yaw),-cos(p.look_yaw));var side:=forward.orthogonal()
 	draw_circle(here,8,Color("#102327"))
 	draw_colored_polygon(PackedVector2Array([here+forward*7,here-forward*5+side*4,here,here-forward*5-side*4]),Color("#f6f1e1"))
-	caption(Vector2(-RADIUS+2,RADIUS+3),"[M] %s  %dm"%[MODES[mode].name,int(RANGE)],FortInterface.MUTED,10)
+	var scale_text:="M   /   %s   %dm"%[MODES[mode].name,int(RANGE)]
+	var width:=ThemeDB.fallback_font.get_string_size(scale_text,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x
+	draw_style_box(frame_style,Rect2(-width*.5-8,RADIUS-14,width+16,19))
+	caption(Vector2(-width*.5,RADIUS),scale_text,FortInterface.PAPER,11)
 	if mode==3:
 		for ring in [73.0,153.0,243.0]:
 			if ring<RANGE:draw_arc(Vector2.ZERO,ring*RADIUS/RANGE,0,TAU,64,Color("#3e5a58"),1,true)
-		caption(Vector2(-RADIUS+2,-RADIUS-6),"WHOLE EXPLORED WORLD  ·  gold: home and sites  ·  red: enemies  ·  dots: resources",FortInterface.PAPER,11)
+		caption(Vector2(-RADIUS+2,-RADIUS-6),"WORLD     /     Gold diamonds mark home and sites    ·    Red marks threats    ·    Dots mark resources",FortInterface.PAPER,11)

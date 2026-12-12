@@ -25,11 +25,11 @@ void fragment(){
     // Fine grain fades with distance so far hillsides stay clean instead of shimmering.
     float near=1.0-smoothstep(90.0,340.0,length(VERTEX));
     float steep=1.0-n.y;
-    vec3 meadow=mix(vec3(0.18,0.28,0.17),vec3(0.32,0.38,0.22),broad);
+    vec3 meadow=mix(vec3(0.10,0.245,0.15),vec3(0.36,0.46,0.18),broad);
     float grove=1.0-smoothstep(10.0,24.0,length(p-vec2(-31,28)));
     float quarry=1.0-smoothstep(8.0,19.0,length(p-vec2(36,-28)));
     float ruins=1.0-smoothstep(8.0,20.0,length(p-vec2(-37,-34)));
-    meadow=mix(meadow,vec3(0.16,0.24,0.18),grove*0.75);
+    meadow=mix(meadow,vec3(0.104,0.245,0.155),grove*0.75);
     meadow=mix(meadow,vec3(0.37,0.39,0.36),quarry*0.85);
     meadow=mix(meadow,vec3(0.20,0.29,0.28),ruins*0.7);
     float frontier=smoothstep(72.0,88.0,r+(broad-0.5)*14.0);
@@ -59,7 +59,10 @@ void fragment(){
     d=min(d,max(road,12.0-r)+step(640.0,r)*40.0);
     float path=1.0-smoothstep(1.0,2.7,d+(detail-0.5)*0.8);
     path=max(path,1.0-smoothstep(8.5,10.8,r));
-    vec3 soil=mix(vec3(0.34,0.28,0.21),vec3(0.47,0.39,0.27),detail);
+    vec3 soil=mix(vec3(0.31,0.235,0.173),vec3(0.55,0.4,0.23),detail);
+    // Loose ribbons of crushed limestone and sunlit grass along the wheel ruts.
+    float rut=1.-smoothstep(.09,.25,abs(d-.80+.12*(broad-.5)));
+    soil*=1.-rut*.14;
     float moss=noise(p*2.8)*noise(p*.29);
     meadow=mix(meadow,meadow*vec3(1.10,1.19,.85),smoothstep(.36,.63,moss)*.38);
     vec2 pebble_cell=floor(p*4.5), pebble_uv=fract(p*4.5)-.5;
@@ -110,6 +113,8 @@ void fragment(){
     ground=mix(ground,vec3(.90,.93,.97),snow);
     float cloud=noise(p*.011+vec2(TIME*.012,TIME*.004))*.65+noise(p*.03-vec2(TIME*.01,0.0))*.35;
     float shade=mix(1.0,.74,smoothstep(.48,.66,cloud));
+    float veil=smoothstep(75.,550.,length(VERTEX));
+    ground=mix(ground,vec3(.11,.21,.29)*(.84+.26*strata),veil*.68);
     ALBEDO=ground*(0.9+mix(.09,detail*0.14+grain*0.045,near))*shade;
     // Fine relief from the same noise, so flat meadow still catches the light.
     float e=.35;

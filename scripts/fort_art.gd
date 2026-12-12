@@ -12,23 +12,53 @@ static var dwarf_palette:Dictionary = {}
 static var swarm_meshes:Dictionary = {}
 static var scene_cache:Dictionary = {}
 
+const KILN_CAST := {"Raider":"raider","Brute":"brute","EmberRunner":"emberrunner","Sapper":"sapper","Briarhart":"briarhart","Gloamwing":"gloamwing"}
+static var kiln_paint:ShaderMaterial
+static var kiln_buildings:ShaderMaterial
+static var kiln_windup:ShaderMaterial
+static var kiln_windows:ShaderMaterial
+static var canopy:ShaderMaterial
+
 static func asset(key: String) -> Node3D:
 	if exporting: return null
+	if key in ["elder_oak","pine_tree","birch_tree"]:key="kiln_"+key
+	if key=="horse":key="kiln_cob"
 	var path := "res://assets/models/fort/" + key + ".glb"
 	if not ResourceLoader.exists(path): return null
 	if not scene_cache.has(path):scene_cache[path]=load(path)
 	var model:Node3D=(scene_cache[path] as PackedScene).instantiate()
 	FortSolids.attach(model,key)
+	if key.begins_with("kiln_"):
+		if not kiln_paint:
+			kiln_paint=ShaderMaterial.new()
+			kiln_paint.shader=preload("res://assets/shaders/kiln.gdshader")
+			kiln_buildings=kiln_paint.duplicate()
+			kiln_buildings.set_shader_parameter("building",1.)
+			kiln_windows=kiln_paint.duplicate()
+			kiln_windows.set_shader_parameter("building",2.)
+			kiln_windup=kiln_paint.duplicate()
+			kiln_windup.set_shader_parameter("windup",1.)
+		var building:=key.trim_prefix("kiln_") in ["stockpile","tent","hearth","wall","window","roof","workshop","watch","stone_wall","stone_window"]
+		for renderer in model.find_children("*","MeshInstance3D",true,false):
+			if renderer.name.begins_with("Boughs"):
+				if not canopy:
+					canopy=ShaderMaterial.new()
+					canopy.shader=preload("res://assets/shaders/vale_canopy.gdshader")
+				renderer.material_override=canopy
+			elif renderer.name.begins_with("Crown_"):
+				renderer.material_override=kiln_buildings
+			elif not renderer.name.begins_with("Dwarf_Mesh"):
+				renderer.material_override=kiln_windows if key.ends_with("_window") else (kiln_buildings if building else kiln_paint)
 	# Locally sculpted creatures are vertex-painted; the Compatibility renderer needs sRGB colours.
-	if (key in ["pet_badger","pet_mole","pet_sprite","horse"] or FortWildlife.is_fauna(key.capitalize()) or key.begins_with("def_") or key.begins_with("piece_")) and ProjectSettings.get_setting("rendering/renderer/rendering_method")=="gl_compatibility":
+	if (key in ["pet_badger","pet_mole","pet_sprite","horse"] or FortWildlife.is_fauna(key.capitalize()) or key.begins_with("beacon_") or key.begins_with("def_") or key.begins_with("piece_")) and ProjectSettings.get_setting("rendering/renderer/rendering_method")=="gl_compatibility":
 		_compatibility_palette(model)
 	return model
 
 static func dwarf(class_id:int)->Node3D:
 	# Slots 4-7 are distinct alternate characters; fall back to the base role model.
 	var model:Node3D=null
-	if class_id>=4:model=asset(GameData.dwarf_asset(class_id)+"_b")
-	if not model:model=asset(GameData.dwarf_asset(class_id))
+	if class_id>=4:model=asset("kiln_"+GameData.dwarf_asset(class_id)+"_b")
+	if not model:model=asset("kiln_"+GameData.dwarf_asset(class_id))
 	return model
 
 static func _compatibility_palette(node:Node)->void:
@@ -221,7 +251,7 @@ static func make_fort(parent: Node3D) -> void:
 	shop.add_child(Visuals.box(Vector3(0.9,0.45,0.5),DARK,Vector3(0,1.20,0)))
 	shop.add_child(Visuals.box(Vector3(1.3,0.18,0.6),STONE,Vector3(0,1.46,0)))
 	box_collider(shop,Vector3(2.3,1.1,1.3),Vector3(0,0.55,0))
-	var forge_sign:=Visuals.label_3d("WORKSHOP\nE · WEAPON FORGE",Color("#9ed5c9"),3.45)
+	var forge_sign:=Visuals.label_3d("WORKSHOP\nE Â· WEAPON FORGE",Color("#9ed5c9"),3.45)
 	forge_sign.font_size=30;forge_sign.pixel_size=0.006
 	shop.add_child(forge_sign)
 	replace_meshes(fort, "hearthhold")
@@ -232,7 +262,7 @@ static func make_fort(parent: Node3D) -> void:
 ## Fort 28 defense art: a painted model with a Turret pivot, optional door leaves and
 ## Up2 / Up3 parts that appear as the defense is upgraded. Null when no such model exists.
 static func staged(kind:String)->Node3D:
-	var model:=asset("def_"+kind.to_lower())
+	var model:=asset("kiln_watch" if kind=="Watchtower" else "def_"+kind.to_lower())
 	if not model:return null
 	var root:=Node3D.new();root.set_meta("staged",true)
 	model.name="Art";root.add_child(model)
@@ -358,8 +388,9 @@ static func tint(node: Node, color: Color) -> void:
 	for child in node.get_children(): tint(child, color)
 
 static func make_enemy(kind: String) -> Node3D:
-	var model := asset("sapper7" if kind=="Sapper" else kind.to_lower())
-	if model: return model
+	var key:String="kiln_"+KILN_CAST[kind] if KILN_CAST.has(kind) else kind.to_lower()
+	var model:=asset(key)
+	if model:return model
 	var root:=Node3D.new()
 	var skin:=Color("#7c986e") if kind=="Raider" else (Color("#a86f60") if kind=="Brute" else Color("#9c8aab"))
 	root.add_child(Visuals.sphere(0.48,skin,Vector3(0,1.0,0)))
@@ -419,7 +450,14 @@ static func animate_enemy(root: Node3D, time: float, attacking: bool, moving: bo
 static func make_mount(mode: int) -> Node3D:
 	var model := asset("horse" if mode == 1 else "jetpack")
 	if model:
-		if mode == 1: model.position.y = -0.67
+		if mode == 1:
+			model.position.y = -.81
+			var animator:=FortPlayer.find_animation(model)
+			if animator:
+				model.set_meta("paces",animator)
+				for clip in ["Idle","Walk","Trot","Gallop","Leap"]:
+					if animator.has_animation(clip):animator.get_animation(clip).loop_mode=Animation.LOOP_LINEAR
+				animator.play("Idle")
 		return model
 	var root:=Node3D.new()
 	if mode==1:
@@ -463,16 +501,26 @@ static func make_mount(mode: int) -> Node3D:
 			root.add_child(flame)
 	return root
 
-static func animate_mount(root: Node3D, time: float, speed: float, thrust: bool) -> void:
-	var anim := FortPlayer.find_animation(root)
+# One complete cycle in metres, matching the hoof trajectories in steed.py.
+const MOUNT_STRIDE:={"Walk":1.83,"Trot":3.21,"Gallop":5.82}
+static func animate_mount(root: Node3D, time: float, speed: float, thrust: bool, airborne:=false) -> void:
+	var anim:AnimationPlayer=root.get_meta("paces") if root.has_meta("paces") else FortPlayer.find_animation(root)
 	if anim and anim.has_animation("Gallop"):
-		# Stand and breathe when halted, walk at low speed, canter when travelling.
-		var clip := "Gallop"
-		if speed < 0.4 and anim.has_animation("Idle"): clip = "Idle"
-		elif speed < 4.0 and anim.has_animation("Walk"): clip = "Walk"
-		anim.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
-		if anim.current_animation != clip: anim.play(clip, 0.2)
-		anim.speed_scale = 1.0 if clip == "Idle" else (clampf(speed / 2.6, 0.6, 1.8) if clip == "Walk" else clampf(speed / 9.0, 0.7, 1.6))
+		var prev:=anim.current_animation
+		var clip:="Idle"
+		if airborne:clip="Leap"
+		elif speed>(6.9 if prev=="Gallop" else 7.7):clip="Gallop"
+		elif speed>(2.7 if prev=="Trot" else 3.3):clip="Trot"
+		elif speed>(.2 if prev=="Walk" else .55):clip="Walk"
+		if not anim.has_animation(clip):clip="Gallop"
+		if prev!=clip:
+			var match_step:=MOUNT_STRIDE.has(prev) and MOUNT_STRIDE.has(clip)
+			var phase:=anim.current_animation_position/anim.current_animation_length if match_step else 0.
+			anim.get_animation(clip).loop_mode=Animation.LOOP_LINEAR
+			anim.play(clip,.11)
+			if match_step:anim.seek(phase*anim.current_animation_length)
+		anim.speed_scale=clampf(speed*anim.current_animation_length/MOUNT_STRIDE[clip],.32,3.7) if MOUNT_STRIDE.has(clip) else 1.
+		return
 	for flame in root.find_children("Flame*", "MeshInstance3D", true, false): flame.visible = thrust
 	for child in root.get_children():
 		if str(child.name).begins_with("Leg_"):child.rotation.x=sin(time*11+child.position.z*3+child.position.x*5)*minf(speed*0.08,0.7)

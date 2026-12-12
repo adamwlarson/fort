@@ -17,7 +17,9 @@ static func pose(d:Dictionary)->void:
 	var pivot:Node3D=d.node.get_node_or_null("Turret")
 	if not pivot:return
 	var direction:Vector3=d.get("aim",Vector3.FORWARD.rotated(Vector3.UP,d.node.rotation.y))
-	pivot.rotation=Vector3(asin(clampf(direction.y,-.85,.85)),atan2(-direction.x,-direction.z)-d.node.rotation.y,0)
+	# The lantern is seated on a turntable. Only its bearing turns toward a target.
+	var pitch:=0.0 if d.kind=="Watchtower" else asin(clampf(direction.y,-.85,.85))
+	pivot.rotation=Vector3(pitch,atan2(-direction.x,-direction.z)-d.node.rotation.y,0)
 
 func tick(delta:float)->void:
 	var p:=world.local_player()

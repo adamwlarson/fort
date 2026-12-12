@@ -121,7 +121,6 @@ static func make_edge(c:FortCastle,r:Dictionary,side:int)->void:
 		var id:=c.world.next_defense_id-1;r.walls.append(id);r.edge_defenses[side].append(id)
 		c.world.defenses[id].paid={"wood":2,"stone":6}
 static func furnish(root:Node3D,r:Dictionary)->void:
-	var rank:=level(r)
 	if not healthy(r):
 		for i in 7:root.add_child(Visuals.box(Vector3(1.5,.5,1.2),Color("#383838"),Vector3(-5+i*1.5,.25,5)))
 		return
@@ -130,10 +129,6 @@ static func furnish(root:Node3D,r:Dictionary)->void:
 			FortCastleArt.model(root,"lantern",Vector3(-4,1.4,z))
 			root.add_child(Visuals.box(Vector3(3,.35,1),FortArt.WOOD,Vector3(-5,.4,z)))
 		FortCastleArt.model(root,"castle_research",Vector3(-6,0,0),Vector3.ONE*.65)
-	for i in range(1,rank):
-		var pos:=Vector3(-7+i*3,0,7)
-		FortCastleArt.model(root,"castle_lodge" if r.kind=="Gatherers" else ("castle_research" if r.kind=="Research" else "lantern"),pos,Vector3.ONE*.65)
-		root.add_child(Visuals.box(Vector3(1.6,.3,.8),FortArt.WOOD, pos+Vector3.UP*.55))
 	if r.kind=="Sentry":
 		for x in [-6,6]:FortCastleArt.model(root,"barrel",Vector3(x,0,6))
 		var label:=Visuals.label_3d("SENTRY / BUILD WINDOW CANNONS AT SIGN",Color("#e5bf80"),2);label.position.z=6;root.add_child(label)

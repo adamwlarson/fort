@@ -80,7 +80,8 @@ func run()->void:
 	w.open_forge();await capture("fort7_forge");check(w.hud.forge.buttons.size()==GameData.WEAPON_ORDER.size(),"forge exposes every weapon in paged arsenal tabs")
 	check(w.hud.forge.get_global_rect().end.x<=1280 and w.hud.forge.get_global_rect().end.y<=720,"expanded forge fits 1280 by 720 viewport")
 	w.hud.forge.tabs.get_child(0).current_tab=1;await capture("fort7_frontier_arsenal");w.toggle_pause()
-	p.position=Vector3(0,0,100);w.recv_enemy(705,"Brute",Vector3(0,0,94),500);await physics_frame
+	# Keep this damage fixture above the seeded terrain and the ballista at (0,0,100).
+	p.position=Vector3(0,24,100);w.recv_enemy(705,"Brute",Vector3(0,24,94),500);await physics_frame
 	var hp_before:float=w.enemies[705].hp;w._fire_crossbow(p,Vector3.FORWARD,"Repeater")
 	check(is_equal_approx(hp_before-w.enemies[705].hp,51),"masterwork Repeater applies real upgraded projectile damage")
 	w.clock+=2;w._equip_weapon(1,"Pike");p.play_action("attack");check(p.animation_player.current_animation=="Thrust","Pike uses its thrust animation")

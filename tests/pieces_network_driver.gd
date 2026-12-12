@@ -66,8 +66,9 @@ func run()->void:
 		await wait(.5)
 		w.request_action("piece_place",{"kind":"WoodWall","key":contested,"turn":1})
 		verify(await until(func():return b.pieces.has(own(1)) and b.pieces.has(own(2)) and b.pieces.has(own(3)) and b.pieces.has(contested)),"every peer sees all four new walls")
+		# Counted before the removal phase: once it starts, the wall may already be gone here.
+		verify(await until(func():return b.pieces.size()==16),"piece counts agree before removal")
 		verify(await until(func():return w.shared.crystal==1002),"removal phase arrives")
-		verify(b.pieces.size()==16,"piece counts agree before removal")
 		if p.class_id==1:w.request_action("piece_remove",{"key":own(1)})
 		verify(await until(func():return not b.pieces.has(own(1))),"the removed wall disappears for everyone")
 		verify(await until(func():return w.shared.crystal==1003),"pickup phase arrives")

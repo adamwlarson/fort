@@ -1,0 +1,5 @@
+build,phase,raiders,frames,median_ms,p95_ms,last_frame_draw_calls,last_frame_rendered_objects
+37,baseline,72,228,16.94,22.616,10105,11233
+37,baseline,500,112,35.708,45.895,11645,12904
+37,final,72,268,15.271,19.022,4712,5840
+37,final,500,124,31.9,42.603,6356,7615

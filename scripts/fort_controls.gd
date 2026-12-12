@@ -2,18 +2,71 @@ class_name FortControls
 extends PanelContainer
 
 var hud:FortHUD
-func _ready()->void:
-	name="ControlsPanel";position=Vector2(300,80);size=Vector2(680,560);theme=FortInterface.theme()
-	var box:=VBoxContainer.new();add_child(box)
-	var title:=Label.new();title.text="CONTROLS";title.add_theme_font_size_override("font_size",24);box.add_child(title)
-	var scroll:=ScrollContainer.new();scroll.custom_minimum_size=Vector2(640,450);box.add_child(scroll)
-	var text:=Label.new();text.custom_minimum_size.x=610;text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	text.text="CHARACTER & MAP
-TAB: character sheet (gear, level, spend stat points)
-M: map size (standard, wide, region, whole world, off)
 
-MOVE\nWASD: walk   Mouse: camera / aim   Shift: sprint\nSpace: jump / hold for jetpack   T: cycle travel gear\n\nCOMBAT\nHold left click: attack / fire   Right click: aim ranged weapons\nMouse wheel or C: switch owned weapons   F: class ability\nE at ballista: mount / dismount   Left click: fire\n\nGATHER & BUILD\nHold E: gather, deposit, revive, supply and build projects\nHold R: repair nearby defenses or hearth\nB: build mode   1–9 / 0: select   Page Up/Down: build page\nMouse wheel in build mode: select defense   Q: rotate\nLeft click: place   Esc: cancel placement\nG near a defense: upgrade, salvage or gate options\n\nCASTLE & SERVICES\nK beside a sign: rooms, upgrades, walls and floor plans\nCastle map: wheel to zoom, middle mouse to pan\nE at workshop: weapons, packs and pets\nE at merchant tent: buy / sell resources for shared gold\nU beside hearth: upgrade   E at chest: claim treasure\nDoors open automatically for nearby crew and pets\nM: toggle resource patches on minimap\n\nEXPEDITION\nEnter: vote to begin night   Esc: camp menu / close menu\nCamp menu: save (host), settings, controls and safe recovery"
-	scroll.add_child(text)
-	var back:=Button.new();back.text="BACK TO CAMP MENU / ESC";back.pressed.connect(close_panel);box.add_child(back);hide()
+func _ready()->void:
+	name="ControlsPanel"
+	position=Vector2(145,57);size=Vector2(990,606)
+	theme=FortInterface.theme();FortInterface.panel(self,24)
+	var box:=VBoxContainer.new();box.add_theme_constant_override("separation",12);add_child(box)
+	var title:=Label.new();title.text="Controls";FortInterface.heading(title,27);box.add_child(title)
+	var columns:=HBoxContainer.new();columns.add_theme_constant_override("separation",36)
+	columns.size_flags_vertical=Control.SIZE_EXPAND_FILL;box.add_child(columns)
+	var left:=column(columns)
+	var right:=column(columns)
+	section(left,"MOVE & EXPLORE",[
+		["W A S D   /   Shift","Walk or sprint"],
+		["Mouse","Look and aim"],
+		["Space","Jump or hold for the jetpack"],
+		["T","Cycle travel gear"],
+		["M","Cycle local, regional and world maps"],
+		["Tab","Gear, level and stat points"]])
+	section(left,"DEFEND THE HEARTH",[
+		["Left click","Hold to attack or fire"],
+		["Right click","Aim a ranged weapon"],
+		["C   /   Wheel","Switch equipment"],
+		["F","Use your class ability"],
+		["Middle click","Call for help"],
+		["E","Mount or leave a ballista"],
+		["Enter","Vote to begin the night"]])
+	section(right,"GATHER & BUILD",[
+		["Hold E","Gather, bank, revive or build"],
+		["Hold R","Repair a defense or the hearth"],
+		["B   /   Tab","Build mode and category"],
+		["1–0   /   Wheel","Choose a defense or piece"],
+		["V","Guide a watchtower or return to free aim"],
+		["Q   /   Left click","Rotate or place"],
+		["X","Salvage the targeted building piece"]])
+	section(right,"KEEP & EXPEDITION",[
+		["K at a sign","Plan rooms, walls and storeys"],
+		["Wheel   /   Middle","Zoom or drag the floor plan"],
+		["G by a defense","Upgrade, salvage or set gate rules"],
+		["E by a station","Workshop, trader, cooking or chests"],
+		["U by the fire","Upgrade or attune the hearth"],
+		["H   /   J at the bell","Restore it or trade the casting"]])
+	var back:=Button.new();back.text="Back to camp     /     Esc";back.pressed.connect(close_panel);box.add_child(back)
+	hide()
+
+func column(parent:Control)->VBoxContainer:
+	var content:=VBoxContainer.new()
+	content.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation",8)
+	parent.add_child(content)
+	return content
+
+func section(parent:Control,heading:String,bindings:Array)->void:
+	var label:=Label.new();label.text=heading;label.add_theme_color_override("font_color",FortInterface.GOLD)
+	parent.add_child(label)
+	var grid:=GridContainer.new();grid.columns=2
+	grid.add_theme_constant_override("v_separation",4)
+	grid.add_theme_constant_override("h_separation",12)
+	parent.add_child(grid)
+	var keycap:=FortInterface.plate(Color("#1e3e44"),FortInterface.LINE,4)
+	keycap.set_content_margin_all(3)
+	for pair in bindings:
+		var key:=Label.new();key.text=pair[0];key.custom_minimum_size.x=136;key.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		key.add_theme_font_size_override("font_size",13);key.add_theme_color_override("font_color",FortInterface.JADE)
+		key.add_theme_stylebox_override("normal",keycap);grid.add_child(key)
+		var description:=Label.new();description.text=pair[1];grid.add_child(description)
+
 func open_panel()->void:show();hud.menu.hide()
 func close_panel()->void:hide();hud.menu.show()

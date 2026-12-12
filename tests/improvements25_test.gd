@@ -111,7 +111,8 @@ func run()->void:
 	check(w.castle.perimeter.get("enabled",false) and w.castle.perimeter.segments.size()>0,"outer wall upgrade creates perimeter")
 	var bounds_before:Vector4i=w.castle.perimeter.bounds;var segment:Dictionary=w.castle.perimeter.segments["1:2"];var segment_id:int=segment.id
 	w.defenses[segment_id].hp=123;var position_before:Vector3=w.defenses[segment_id].node.position
-	room(3,0,"Courtyard");room(4,0,"Courtyard");room(5,0,"Courtyard")
+	# The wall already stands clear of whatever landmarks this seed put nearby, so build past it.
+	for x in range(3,maxi(5,bounds_before.y+1)+1):room(x,0,"Courtyard")
 	check(w.castle.perimeter.bounds.y>bounds_before.y and w.defenses[segment_id].node.position.x>position_before.x,"outer wall moves outward as castle expands")
 	check(w.defenses[segment_id].hp==123,"moving perimeter preserves existing damage")
 	var saved:=FortSave.capture(w);check(FortSave.validate(saved)=="","new rooms gold fire gates and perimeter pass save validation")

@@ -28,7 +28,7 @@ static func player_state(p:FortPlayer)->Dictionary:
 	for k in ["health","carrying","travel_mode","ability_cooldown","attack_cooldown","rally_time","down_time","look_yaw","look_pitch","fuel","weapon","owned_weapons","loadout_revision","backpack_level","relics","armor","progression_revision","weapon_levels","weapon_revision","xp","level","stat_points","stats","stats_revision"]:data[k]=clean(p.get(k))
 	return data
 static func capture(w:FortWorld)->Dictionary:
-	var data:Dictionary={"schema":FORMAT,"saved_at":Time.get_datetime_string_from_system(),"build":"33","world":w.full_state(),"clock":w.clock,"characters":w.saved_characters.duplicate(true),"enemies":{},"defenses":{},"resources":{},"pet_runtime":{},"director":{}}
+	var data:Dictionary={"schema":FORMAT,"saved_at":Time.get_datetime_string_from_system(),"build":GameData.VERSION,"world":w.full_state(),"clock":w.clock,"characters":w.saved_characters.duplicate(true),"enemies":{},"defenses":{},"resources":{},"pet_runtime":{},"director":{}}
 	data.world.players={};data.world.enemies={};data.world.defenses={}
 	for p in w.players.values():data.characters[p.class_id]=player_state(p)
 	for id in w.enemies:
@@ -41,7 +41,7 @@ static func capture(w:FortWorld)->Dictionary:
 	for id in w.pets.pets:
 		data.pet_runtime[id]=clean(w.pets.pets[id])
 		data.pet_runtime[id].net_pos=w.pets.pets[id].node.position;data.pet_runtime[id].net_yaw=w.pets.pets[id].node.rotation.y
-	for k in ["active","night","crew","hearth","duration","cutoff","pulses","pulse","lane_base","elapsed","total","spent","allowance","pulse_spent","next_spawn","sequence","pending_kind","warning_pulse","revision","metrics","reports"]:data.director[k]=clean(w.director.get(k))
+	for k in ["active","night","crew","hearth","duration","cutoff","pulses","pulse","lane_base","elapsed","total","spent","allowance","pulse_spent","next_spawn","sequence","pending_kind","warning_pulse","revision","metrics","reports","opening","power","fort_strength","next_crew","last_damage","first_reach","runners","summary"]:data.director[k]=clean(w.director.get(k))
 	data.director["rng"]=w.director.rng.state;data["expedition_rng"]=w.expedition.rng.state
 	data["castle_tick"]=w.castle.next_tick;data["encounter_tick"]=w.encounters.next_check
 	data["next_enemy"]=w.next_enemy_id;data["next_defense"]=w.next_defense_id;data["next_pet"]=w.pets.next_id
@@ -87,7 +87,7 @@ static func validate(data:Variant)->String:
 		if not id is int or not data.enemies[id] is Dictionary:return "Invalid enemy record"
 		var e:Dictionary=data.enemies[id]
 		if not e.has_all(["kind","position","hp","max_hp","camp"]):return "Invalid saved enemy"
-		if e.kind not in ["Raider","Brute","Sapper","Ashwing","EmberRunner","Chieftain","Cinderlobber","Bombwing","Shieldguard","Hexer","Colossus","Prowler","FireArcher","Razorback","Direwolf","Stonebear","Emberdrake","Frostwyrm"] and not FortWildlife.is_fauna(str(e.kind)):return "Unknown enemy type"
+		if e.kind not in ["Raider","Brute","Sapper","Ashwing","EmberRunner","Chieftain","Cinderlobber","Bombwing","Shieldguard","Hexer","Colossus","Prowler","FireArcher","Razorback","Direwolf","Stonebear","Emberdrake","Frostwyrm","Briarhart","Gloamwing"] and not FortWildlife.is_fauna(str(e.kind)):return "Unknown enemy type"
 		if not e.position is Vector3 or not e.position.is_finite():return "Invalid enemy position"
 	for id in data.resources:
 		var r:Variant=data.resources[id]
@@ -209,6 +209,8 @@ static func restore(w:FortWorld,data:Dictionary)->void:
 		var e:Dictionary=w.enemies[id];elite_speed=float(e.speed);e.merge(saved,true);e.speed=elite_speed
 		# Resume ongoing enemies, but re-telegraph attacks instead of invisible saved projectiles.
 		for k in ["windup","slam_at","strike_at","dive_at","fuse_at"]:e[k]=0.0
+		for key in ["vale_cast","vale_alert","vale_at","vale_heading","vale_finish","tailwind_until"]:e.erase(key)
+		e.erase("swing_target");e.think_at=0.0
 		e.attack=maxf(2.0,e.attack);e.taunt=-1;e.route_until=0;e.route_points=[]
 		e.node.rotation.y=float(e.get("yaw",0))
 	w.pets.receive(s.pets);w.pets.next_id=data.next_pet
@@ -221,6 +223,9 @@ static func restore(w:FortWorld,data:Dictionary)->void:
 	for k in data.director:
 		if k=="reports":w.director.reports.assign(data.director.reports)
 		elif k!="rng":w.director.set(k,data.director[k])
+	if not w.is_night:w.director.forecast()
+	w.expedition.update_bell()
+	w.director.scan()
 	w.director.rng.state=data.director.rng;w.expedition.rng.state=data.expedition_rng
 	w.encounters.next_check=data.encounter_tick;w.next_enemy_id=data.next_enemy;w.next_defense_id=data.next_defense
 	w._update_lighting(100)

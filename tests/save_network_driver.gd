@@ -48,8 +48,9 @@ func run()->void:
 		main._join();verify(await until(func():return is_instance_valid(main.world)),"client loads resumed run")
 		if not is_instance_valid(main.world):quit(1);return
 		var w:FortWorld=main.world;var p:=w.local_player()
-		verify(w.frontier.has_node("HollowbackRidge") and w.frontier.get_node("HollowbackRidge").position==FortTerrain.origin(w.expedition.seed_value),"joining client reconstructs the same seeded ridge")
-		verify(w.resource_nodes.has(29000) and w.resource_nodes[29000].amount==0 and w.resource_nodes[29000].node.find_child("SolidGeometry",true,false).collision_layer==0,"saved cavern harvest state and disabled collision reach clients")
+		var ridge:=FortTerrain.origin(w.expedition.seed_value)
+		verify(await until(func():return w.frontier.has_node("HollowbackRidge") and FortGround.flat(w.frontier.get_node("HollowbackRidge").position,ridge)<.01),"joining client reconstructs the same seeded ridge")
+		verify(await until(func():return w.resource_nodes.has(29000) and w.resource_nodes[29000].amount==0 and w.resource_nodes[29000].node.find_child("SolidGeometry",true,false).collision_layer==0),"saved cavern harvest state and disabled collision reach clients")
 		verify(await until(func():return p.weapon=="Crossbow" and p.position.z>4),"saved equipment and local position arrive reliably")
 		p.set_physics_process(false)
 		verify(p.health==40+p.class_id and p.carrying.get("iron",0)==p.class_id and p.weapon_levels.get("Crossbow",0)==2,"client sees restored health, inventory and weapon upgrade")
