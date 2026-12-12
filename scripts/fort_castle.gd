@@ -250,6 +250,7 @@ func tick()->void:
 		world.shared[r.resource]+=amount;world.broadcast("recv_resource",[best,int(resource.amount)-amount,true])
 		world.broadcast("recv_fx",[r.sign+Vector3.UP,GameData.resource_color(r.resource),"","deposit"])
 		world.broadcast("recv_gain",[-1,r.sign+Vector3.UP,r.resource,amount,"SHARED STOCK"])
+	FortPieces.Guilds.work(self,count)
 func work_multiplier()->float:
 	var bonus:=0.0
 	for r in rooms.values():

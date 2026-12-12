@@ -4,9 +4,9 @@ extends RefCounted
 const SPECIES := {
 	"pine":{"name":"March Pine","asset":"pine_tree","kind":"wood","capacity":12,"axe":1},
 	"oak":{"name":"Elder Oak","asset":"elder_oak","kind":"wood","capacity":18,"axe":1},
-	"amber":{"name":"Amberwood","asset":"amber_tree","kind":"wood","capacity":24,"axe":2},
-	"mooncap":{"name":"Mooncap","asset":"spore_tree","kind":"crystal","capacity":12,"axe":2},
-	"starcap":{"name":"Starcap","asset":"spore_tree","kind":"aether","capacity":8,"axe":3},
+	"amber":{"name":"Amberwood","asset":"kiln_resin_grove","kind":"wood","capacity":24,"axe":2},
+	"mooncap":{"name":"Mooncap","asset":"kiln_spore_grove","kind":"crystal","capacity":12,"axe":2},
+	"starcap":{"name":"Starcap","asset":"kiln_spore_grove","kind":"aether","capacity":8,"axe":3},
 }
 
 static func capacity(r:Dictionary)->int:

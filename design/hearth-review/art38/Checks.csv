@@ -1,0 +1,59 @@
+Test,Result,Run,Godot output
+architect38_test.gd,Pass,final,ARCHITECT38_RESULT PASS
+arsenal9_test.gd,Pass,all,ARSENAL9_TEST_RESULT PASS
+asset_test.gd,Pass,all,ASSET_TEST_OK
+beacon35_test.gd,Pass,all,BEACON35_RESULT PASS
+cast13_test.gd,Pass,all,CAST13_RESULT PASS
+castle13_test.gd,Pass,all,CASTLE13_RESULT PASS
+clearance18_test.gd,Pass,all,CLEARANCE18_RESULT PASS
+crew24_role_test.gd,Pass,all,CREW24_ROLES_RESULT PASS
+crew24_test.gd,Pass,all,CREW24_RESULT PASS
+crown37_test.gd,Pass,all,CROWN37_RESULT PASS frames=0
+escape19_test.gd,Pass,all,ESCAPE19_RESULT PASS
+foliage12_test.gd,Pass,all,FOLIAGE12_RESULT PASS
+foliage38_test.gd,Pass,final,FOLIAGE38_RESULT PASS
+fort26_test.gd,Pass,all,FORT26_RESULT PASS failures=0
+fort29_test.gd,Pass,final,FORT29_RESULT PASS failures=0
+fort31_test.gd,Pass,again,FORT31_RESULT PASS failures=0
+fort4_test.gd,Pass,all,FORT4_RESULT PASS
+fort5_test.gd,Pass,all,FORT5_RESULT PASS
+fort6_test.gd,Pass,final,FORT6_RESULT PASS
+fort7_test.gd,Pass,all,FORT7_RESULT PASS 0
+fort8_test.gd,Pass,all,FORT8_TEST_RESULT PASS
+fort9_test.gd,Pass,final,FORT9_TEST_RESULT PASS
+gameplay_test.gd,Pass,all,GAMEPLAY_TEST_RESULT: PASS failures=[]
+gate24_edge_test.gd,Pass,all,GATE24_EDGE_RESULT PASS
+gate24_test.gd,Pass,all,GATE24_RESULT PASS
+harvest37_test.gd,Pass,all,HARVEST37_RESULT PASS
+horde34_test.gd,Pass,repeat,HORDE34_RESULT PASS
+improvements25_test.gd,Pass,repeat,IMPROVEMENTS25_RESULT PASS failures=0
+interface35_test.gd,Pass,all,INTERFACE35_RESULT PASS
+interface_test.gd,Pass,final,INTERFACE_TEST_OK
+internet10_test.gd,Pass,all,INTERNET10_RESULT PASS
+kiln36_test.gd,Pass,all,KILN36_RESULT PASS
+minimap23_test.gd,Pass,all,MINIMAP23_RESULT PASS
+navigation21_test.gd,Pass,all,NAVIGATION21_RESULT PASS
+particles_test.gd,Pass,all,PARTICLES_TEST_OK
+planner21_test.gd,Pass,all,PLANNER21_RESULT PASS
+raid_test.gd,Pass,all,RAID_RESULT PASS []
+readability16_test.gd,Pass,all,READABILITY16_RESULT PASS
+realms38_test.gd,Pass,final,REALMS38_RESULT PASS
+recovery20_test.gd,Pass,all,RECOVERY20_RESULT PASS
+remodel15_test.gd,Pass,all,REMODEL15_RESULT PASS
+save14_edge_test.gd,Pass,all,SAVE14_EDGE_RESULT PASS
+save14_test.gd,Pass,final,SAVE14_RESULT PASS
+shared_castle17_test.gd,Pass,all,SHARED_CASTLE17_RESULT PASS
+siege22_test.gd,Pass,all,SIEGE22_RESULT PASS
+smoke_test.gd,Pass,all,GAMEPLAY_TEST_RESULT: PASS failures=[]
+stride37_test.gd,Pass,all,STRIDE37_RESULT PASS
+swarm_test.gd,Pass,all,SWARM_RESULT PASS active=500 average_fps=56.8 worst_frame_ms=71.834
+terrain19_test.gd,Pass,all,TERRAIN19_RESULT PASS
+terrain30_test.gd,Pass,all,TERRAIN30_RESULT PASS failures=0
+vale37_interface_test.gd,Pass,all,VALE37_INTERFACE_RESULT PASS
+vale37_test.gd,Pass,all,VALE37_RESULT PASS
+weapons_test.gd,Pass,all,WEAPONS_TEST_OK
+wilderness11_test.gd,Pass,all,WILDERNESS11_RESULT PASS
+wildlife33_test.gd,Pass,all,WILDLIFE33_RESULT PASS failures=0
+wilds38_test.gd,Pass,final,WILDS38_RESULT PASS failures=0
+world_test.gd,Pass,final,WORLD_TEST_OK[]
+wright38_test.gd,Pass,repeat,WRIGHT38_RESULT PASS variants=35

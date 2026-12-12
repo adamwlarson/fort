@@ -16,7 +16,18 @@ const LIMIT:=1600
 const MAX_LEVEL:=11
 const REACH:=18.0
 const DIRS:=[Vector2i(1,0),Vector2i(-1,0),Vector2i(0,1),Vector2i(0,-1)]
+const Guilds:=preload("res://scripts/fort_guilds.gd")
 const KINDS:={
+	"FieldChest":{"name":"Trail depot","station":"stockpile","slot":"fill","shape":"station","tier":1,"cost":{"wood":10,"stone":4},"hp":410.0,"mat":"stone","desc":"Unload your pack into crew storage anywhere. Press E beside the depot."},
+	"TradeStall":{"name":"Trading counter","station":"ledger","slot":"fill","shape":"station","tier":2,"cost":{"wood":32,"stone":24,"crystal":6},"hp":410.0,"mat":"stone","desc":"Open a real market with E. Add a roof above it for a 10% discount."},
+	"ForestryDesk":{"name":"Forester","station":"timber","slot":"fill","shape":"station","tier":2,"cost":{"wood":36,"stone":20,"crystal":5},"hp":410.0,"mat":"stone","desc":"Gathers nearby wood by day. Add a roof to double output. Four staffed workplaces per crew."},
+	"QuarryDesk":{"name":"Stonewright","station":"wright_quarry","slot":"fill","shape":"station","tier":2,"cost":{"wood":26,"stone":30,"crystal":5},"hp":410.0,"mat":"stone","desc":"Gathers nearby stone by day. Add a roof to double output. Four staffed workplaces per crew."},
+	"RuneDesk":{"name":"Scriptorium","station":"runes","slot":"fill","shape":"station","tier":3,"cost":{"wood":30,"crystal":12,"iron":14},"hp":410.0,"mat":"stone","desc":"Roof the desk, then hold E to fund the next shared technology by day."},
+	"ResinRelic":{"name":"Honey lantern","station":"resin","slot":"fill","shape":"station","tier":4,"cost":{"stone":6,"resin":2},"hp":410.0,"mat":"stone","desc":"A luminous miniature of a bound wonder. Follow the roads to collect the five designs."},
+	"SporeRelic":{"name":"Choir bell","station":"spore","slot":"fill","shape":"station","tier":4,"cost":{"stone":6,"spore":2},"hp":410.0,"mat":"stone","desc":"A luminous miniature of a bound wonder. Follow the roads to collect the five designs."},
+	"CinderRelic":{"name":"Ember orb","station":"cinder","slot":"fill","shape":"station","tier":4,"cost":{"stone":6,"cinder":2},"hp":410.0,"mat":"stone","desc":"A luminous miniature of a bound wonder. Follow the roads to collect the five designs."},
+	"FrostRelic":{"name":"Ice crown","station":"frost","slot":"fill","shape":"station","tier":4,"cost":{"stone":6,"frost":2},"hp":410.0,"mat":"stone","desc":"A luminous miniature of a bound wonder. Follow the roads to collect the five designs."},
+	"BloomRelic":{"name":"Rose shrine","station":"bloom","slot":"fill","shape":"station","tier":4,"cost":{"stone":6,"bloom":2},"hp":410.0,"mat":"stone","desc":"A luminous miniature of a bound wonder. Follow the roads to collect the five designs."},
 	"Foundation":{"name":"Stone foundation","slot":"deck","ground":true,"cost":{"stone":4},"hp":1200.0,"mat":"stone","desc":"Level base on open ground. Everything else stands on these."},
 	"WoodFloor":{"name":"Plank floor","slot":"deck","cost":{"wood":3},"hp":300.0,"mat":"wood","desc":"Upper floor or flat roof. Rests on walls or posts and reaches 2 tiles."},
 	"StoneFloor":{"name":"Flagstone floor","slot":"deck","cost":{"wood":1,"stone":4},"hp":800.0,"mat":"stone","desc":"A heavier upper floor that raiders take far longer to break."},
@@ -52,9 +63,14 @@ const TABS:=[
 	{"name":"TIMBER","items":["WoodWall","WoodWindow","WoodDoorway","WoodDoor","WoodRailing","WoodGable"]},
 	{"name":"STONE","items":["StoneWall","StoneSlit","StoneArch","StoneGate","Battlement","StoneGable"]},
 	{"name":"ROOFS","items":["ThatchSlope","ThatchRidge","ThatchPeak","ThatchCap","SlateSlope","SlateRidge","SlatePeak","SlateSpire"]},
+	{"name":"GUILD","items":["FieldChest","TradeStall","ForestryDesk","QuarryDesk","RuneDesk","ResinRelic","SporeRelic","CinderRelic","FrostRelic","BloomRelic"]},
 ]
 const GABLE_HEIGHT:={"tri":1.5,"half":3.0,"pent":4.5,"rect":3.0}
 
+const PlanBook:=preload("res://scripts/fort_plans.gd")
+var plans:PlanBook
+var stations:Array[int]=[]
+var studies:Dictionary={}
 var world:FortWorld
 var root:Node3D
 var drop_root:Node3D
@@ -81,12 +97,14 @@ var target_reason:=""
 var aimed:=-1
 var marked:=-1
 static var shapes:Dictionary={}
-static var ghost_ok:StandardMaterial3D
-static var ghost_bad:StandardMaterial3D
+static var ghost_ok:ShaderMaterial
+static var ghost_bad:ShaderMaterial
 static var mark_material:StandardMaterial3D
 
-func _init(w:FortWorld)->void:
+func _init(w:FortWorld,simulation:=false)->void:
 	world=w
+	if simulation:return
+	plans=preload("res://scripts/fort_plans.gd").new(w)
 	root=Node3D.new();root.name="Pieces";world.add_child(root)
 	drop_root=Node3D.new();drop_root.name="Drops";world.add_child(drop_root)
 
@@ -204,6 +222,8 @@ func reason(kind:String,k:int,t:int)->String:
 	if not valid_key(kind,k):return "Invalid location"
 	var spec:Dictionary=KINDS[kind];var u:=unpack(k);var slot:int=u[0];var ix:int=u[1];var iz:int=u[2];var level:int=u[3]
 	if world.hearth_level<int(spec.get("tier",1)):return "%s needs Hearth tier %d. Upgrade the hearth with U."%[spec.name,spec.tier]
+	if spec.get("station","") in GameData.RARE and not world.expedition.realms.marks.has(spec.station):
+		return "Bind the wonder in %s first"%world.expedition.biome(world.expedition.rare_rank(spec.station)+3).name.capitalize()
 	if pieces.size()>=LIMIT:return "The fort has reached its limit of %d pieces"%LIMIT
 	var pos:=place(k)
 	if Vector2(pos.x,pos.z).length()>world.build_radius():return "Build within %dm of the hearth (upgrade the hearth to expand)"%world.build_radius()
@@ -259,6 +279,9 @@ func reason(kind:String,k:int,t:int)->String:
 			else:
 				var centres:Array[Vector3]=[pos]
 				if spec.get("shape","")=="stairs":centres.append(pos+Vector3(facing(t).x,0,facing(t).y)*CELL)
+				if spec.has("station"):
+					for p in world.players.values():
+						if absf(p.position.y-pos.y)<1.8 and FortGround.flat(p.position,pos)<1.92:return "Leave room around the worktop"
 				for c in centres:
 					if level==0 and (Vector2(c.x,c.z).length()<4.4 or Vector2(c.x-4.6,c.z).length()<3.6 or Vector2(c.x+4.6,c.z).length()<3.6):return "Keep the hearth, stockpile and workshop clear"
 					for d in world.defenses.values():
@@ -283,7 +306,8 @@ func request_place(id:int,data:Dictionary)->void:
 	if why!="":world.personal(id,why);return
 	if not can_afford(kind):world.personal(id,"Not enough in the shared stockpile. Deposit more at the stockpile (hold E).");return
 	for resource in cost(kind):world.shared[resource]=int(world.shared.get(resource,0))-int(cost(kind)[resource])
-	world.broadcast("recv_piece",[k,kind,t,float(KINDS[kind].hp)])
+	world.broadcast("recv_piece",[k,kind,t,float(KINDS[kind].hp),true])
+	plans.remember(id,[{"k":k}])
 	world.broadcast("recv_fx",[place(k)+Vector3.UP*.8,Color("#dcc296"),"","construction"])
 	FortStats.award(world,id,1)
 
@@ -373,7 +397,7 @@ func starter()->void:
 		recv_piece(key(CORNER,corner.x,corner.y,0),"BannerPole",0,float(KINDS.BannerPole.hp))
 
 # ------------------------------------------------------------------ mirrored state
-func recv_piece(k:int,kind:String,t:int,hp:float)->void:
+func recv_piece(k:int,kind:String,t:int,hp:float,animate:=false)->void:
 	if pieces.has(k) or not valid_key(kind,k):return
 	var node:=make(kind,k,t,true)
 	node.name="Piece_%d"%k;node.set_meta("piece",k);node.position=place(k)
@@ -382,9 +406,11 @@ func recv_piece(k:int,kind:String,t:int,hp:float)->void:
 	pieces[k]=d
 	for s in slots(kind,k,t):occupied[s]=k
 	if KINDS[kind].get("door",false):doors.append(k)
+	if KINDS[kind].has("station"):stations.append(k)
 	if KINDS[kind].get("ground",false):ground_revision+=1
 	spans_dirty=true;world.nav_changed(place(k),4.5)
 	if KINDS[kind].get("roof",false):reskin_around(k)
+	if animate:plans.rise(k)
 
 func recv_piece_gone(k:int,notice:String)->void:
 	if not pieces.has(k):return
@@ -392,7 +418,7 @@ func recv_piece_gone(k:int,notice:String)->void:
 	if notice!="":world.recv_fx(place(k)+Vector3.UP,FortArt.WOOD,notice,"hit")
 	for s in slots(d.kind,k,d.turn):
 		if int(occupied.get(s,-1))==k:occupied.erase(s)
-	doors.erase(k)
+	doors.erase(k);stations.erase(k)
 	if marked==k:marked=-1
 	d.node.queue_free();pieces.erase(k)
 	if KINDS[d.kind].get("ground",false):ground_revision+=1
@@ -573,21 +599,15 @@ func gable_variant(k:int)->Array:
 	return ["tri",-1]
 
 func make(kind:String,k:int,t:int,solid:bool)->Node3D:
+	if KINDS[kind].has("station"):return Guilds.make(kind,t,solid)
 	var spec:Dictionary=KINDS[kind];var node:=Node3D.new();var variant:=""
 	if spec.get("shape","")=="gable":
 		var fit:=gable_variant(k);variant=str(fit[0])
 		if int(fit[1])>=0:t=int(fit[1])
 	node.rotation.y=yaw(k,t)
-	var asset_key:="piece_"+kind.to_lower()+("" if variant=="" else "_"+variant)
 	# The two original lookout caps keep their piece IDs, support rules and collision.
 	var lookout:=k in [key(FILL,2,-2,1),key(FILL,-2,-2,1)]
-	if kind=="ThatchCap" and lookout:asset_key="kiln_roof"
-	if kind=="WoodWall":asset_key="kiln_wall"
-	if kind=="WoodWindow":asset_key="kiln_window"
-	if kind=="StoneWall":asset_key="kiln_stone_wall"
-	if kind=="StoneSlit":asset_key="kiln_stone_window"
-	if kind=="BannerPole":asset_key="beacon_standard"
-	var art:=FortArt.asset(asset_key)
+	var art:=preload("res://scripts/fort_piece_art.gd").make(kind,variant,lookout,solid)
 	if art:art.name="Art";node.add_child(art)
 	else:fallback(node,spec,variant)
 	if solid:
@@ -680,6 +700,7 @@ func select(tab_index:int,item:int)->void:
 func cycle(step:int)->void:
 	index=posmod(index+step,TABS[tab].items.size())
 func hide()->void:
+	if is_instance_valid(plans.preview):plans.preview.hide()
 	if is_instance_valid(ghost):ghost.hide()
 	mark(-1);target=-1;aimed=-1
 
@@ -740,6 +761,10 @@ func pick(kind:String,point:Vector3,direction:Vector3)->Array:
 func update_preview()->void:
 	var view:=aim()
 	if view.is_empty():hide();return
+	if plans.active or plans.line:
+		if is_instance_valid(ghost):ghost.hide()
+		mark(-1)
+		plans.update(view);return
 	var kind:=selected();var choice:=pick(kind,view[0],view[2])
 	target=choice[0];target_turn=choice[1];aimed=view[1]
 	mark(aimed)
@@ -754,11 +779,11 @@ func update_preview()->void:
 	else:
 		var fit:=gable_variant(target);ghost.rotation.y=yaw(target,int(fit[1]) if int(fit[1])>=0 else target_turn)
 	if not ghost_ok:
-		ghost_ok=Visuals.material(Color(.3,.9,.68,.5));ghost_bad=Visuals.material(Color(.95,.28,.2,.5))
-		for material in [ghost_ok,ghost_bad]:material.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA;material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+		ghost_ok=plans.material(0);ghost_bad=plans.material(2)
 	world._override_material(ghost,ghost_ok if fits else ghost_bad)
 
 func place_selected()->void:
+	if plans.active or plans.line:plans.commit();return
 	if target<0:return
 	var kind:=selected()
 	if target_reason!="":world.show_toast(target_reason);return
@@ -778,12 +803,13 @@ func remove_aimed()->void:
 	world.request_action("salvage_defense",{"id":id,"revision":int(d.get("work_revision",0))})
 
 func status()->String:
+	if plans.active or plans.line:return plans.status()
 	var kind:=selected();var spec:Dictionary=KINDS[kind]
 	var line:="%s   %s   ·   "%[spec.name,GameData.supplies_text(cost(kind),true)]
 	if target_reason!="":line+="CANNOT BUILD: "+target_reason
 	elif not can_afford(kind):line+="NOT ENOUGH IN THE STOCKPILE"
 	else:line+="Click to build"
-	line+="\nTab category  ·  Wheel / 1-9 piece  ·  Q turn  ·  ↑ ↓ storey%s"%(" (%+d)"%lift if lift!=0 else "")
+	line+="\nTab category  ·  Wheel / 1–0 piece  ·  Q turn  ·  ↑ ↓ storey%s"%(" (%+d)"%lift if lift!=0 else "")
 	if pieces.has(aimed):
 		var d:Dictionary=pieces[aimed]
 		line+="  ·  X remove %s (%d%%, returns %s)"%[KINDS[d.kind].name,ceili(100.0*float(d.hp)/float(d.max_hp)),GameData.supplies_text(refund(aimed),true)]

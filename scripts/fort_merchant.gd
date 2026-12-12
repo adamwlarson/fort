@@ -8,14 +8,21 @@ var target:=""
 var title:Label
 var rows:VBoxContainer
 var stamp:=""
-static func location(c:FortCastle,k:String)->Vector3:return FortCastle.position(c.rooms[k])+Vector3(0,0,4)
+static func location(c:FortCastle,k:String)->Vector3:
+	if k.begins_with("stall/"):return FortPieces.place(int(k.get_slice("/",1)))
+	return FortCastle.position(c.rooms[k])+Vector3(0,0,4)
 static func nearest(w:FortWorld,pos:Vector3)->String:
+	var stall:=FortPieces.Guilds.nearest(w,pos)
+	if stall!=-1 and w.pieces.pieces[stall].kind=="TradeStall":return "stall/"+str(stall)
 	for k in w.castle.rooms:
 		var r:Dictionary=w.castle.rooms[k]
 		if r.kind=="Merchant" and r.complete and FortCastleFeatures.healthy(r) and pos.distance_to(location(w.castle,k))<3.5:return k
 	return ""
 static func price(w:FortWorld,k:String,resource:String)->int:
-	var level:=int(w.castle.rooms[k].get("level",1))
+	var level:=1
+	if k.begins_with("stall/"):
+		if FortPieces.Guilds.housed(w,int(k.get_slice("/",1))):level=3
+	else:level=int(w.castle.rooms[k].get("level",1))
 	var sale:bool=GameData.BASIC[posmod(w.wave,GameData.BASIC.size())]==resource
 	return maxi(int(SELL[resource])+1,ceili(float(BUY[resource])*(1.0-.05*(level-1))*(.75 if sale else 1.0)))
 static func trade(w:FortWorld,id:int,k:String,resource:String,sell:bool,revision:int,day:int)->void:
@@ -48,7 +55,7 @@ func _process(_delta:float)->void:
 	if not p or p.health<=0 or nearest(world,p.position)!=target:close_panel();return
 	refresh()
 func refresh()->void:
-	var next:=str([world.castle.revision,world.wave,world.shared])
+	var next:=str([world.castle.revision,world.wave,world.shared,price(world,target,"aether")])
 	if stamp==next:return
 	stamp=next
 	title.text="CREW GOLD     %d\nToday's sale: %s at 25%% off. Sell or buy 5 at a time.\nPrices include this hall's upgrade discount."%[int(world.shared.get("gold",0)),GameData.RESOURCES[posmod(world.wave,5)].capitalize()]

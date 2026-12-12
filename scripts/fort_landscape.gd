@@ -97,6 +97,9 @@ static func populate(world:Node3D)->void:
 	for i in 14:
 		var a:=i*TAU/14
 		var p:=Vector3(sin(a)*rng.randf_range(255,269),-1.0,cos(a)*rng.randf_range(255,269))
+		# This used to be the edge of the map. Leave the two axial roads
+		# through the mountains open now that expeditions go past them.
+		if absf(p.x)<18. or absf(p.z)<18.:p=p.rotated(Vector3.UP,.14)
 		var cliff:=place(root,"cliff_chunk",p,-a,rng.randf_range(2.0,3.0))
 		cliff.scale.x*=1.6
 		cliff.scale.y*=rng.randf_range(0.85,1.3)
@@ -105,9 +108,6 @@ static func populate(world:Node3D)->void:
 	make_landmarks(root,world)
 	# Camp dressing fits inside the walls and stays out of the four gateway lanes.
 	var tent:=place(root,"camp_tent",Vector3(-4.6,FortCastle.BASE,4.3),-0.35,0.88)
-	# Preserve the original solid hull and camp footprint.
-	for part in tent.find_children("*","MeshInstance3D",true,false):part.hide()
-	tent.add_child(FortArt.asset("kiln_tent"))
 	tent.add_to_group("starter_dressing")
 	FortArt.box_collider(tent,Vector3(1.9,1.45,1.8),Vector3(0,0.7,0))
 	var barrel:=place(root,"barrel",Vector3(5.7,FortCastle.BASE,-4.0),0,0.85)
@@ -118,6 +118,10 @@ static func populate(world:Node3D)->void:
 static func place(parent:Node3D,key:String,pos:Vector3,yaw:=0.0,scale_factor:=1.0)->Node3D:
 	var model:=FortArt.asset(key)
 	parent.add_child(model)
+	# Preserve the original solid hull and camp footprint.
+	if key=="camp_tent":
+		for part in model.find_children("*","MeshInstance3D",true,false):part.hide()
+		model.add_child(FortArt.asset("kiln_tent"))
 	model.position=pos
 	model.rotation.y=yaw
 	model.scale*=scale_factor

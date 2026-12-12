@@ -4,6 +4,8 @@ A playable Godot co-op survival build for one to eight dwarves. Gather by day, r
 
 ## Play
 
+**Fort 38 · The Far Realms** lets you build your own working settlement. Press **B → Z → 3 → V** to preview a timber cabin on an open plot. Every wall, door and roof stays editable. Follow the roads beyond the keep to find nine new landmarks, then bring home five luminous relics. [Building guide and release notes](RELEASE_NOTES_38.md) · [Game captures and playtest](design/hearth-review/art38/PLAYTEST.md)
+
 **Fort 37 · Crown of the Vale** gives the forest a new canopy and turns the keep into a lantern-lit citadel. Hold **E** at a project sign to raise a wing, keep the crew working for double progress on every fourth stroke and press **U** at the fire to grow the keep. Watch for the Briarhart and Gloamwing after the first night. [Controls and release notes](RELEASE_NOTES_37.md) · [In-game captures and playtest](design/hearth-review/art37/PLAYTEST.md)
 
 **Fort 36 · The Kiln Thieves** brings fired-clay raiders, ember hounds and new animated equipment for every dwarf to the keep. Drag the character on the terrace to turn them. The lower HUD shows your class portrait and ability cooldown. [Release notes and controls](RELEASE_NOTES_36.md) · [In-game captures and playtest](design/hearth-review/art36/PLAYTEST.md)

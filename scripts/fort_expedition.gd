@@ -8,6 +8,7 @@ const BIOMES := [
 	{"name":"GLACIER REACH","color":Color("#8eaeb5"),"asset":"biome_glacier","resources":["crystal","iron","crystal","stone"],"rare":"frost"},
 	{"name":"ANCIENT GARDENS","color":Color("#61745c"),"asset":"biome_gardens","resources":["aether","wood","stone","crystal"],"rare":"bloom"},
 ]
+var realms:=preload("res://scripts/fort_realms.gd").new()
 var world:FortWorld
 var seed_value:=0
 var terrain_enabled:=true
@@ -77,7 +78,7 @@ func configure(value:int)->void:
 	# The land depends on the seed; rebuild it at once rather than on the next frame.
 	if world and world.castle and world.hud:FortGround.ensure(world)
 func state()->Dictionary:
-	return {"bell":bell,"casting":casting_found,"bell_side":bell_side,"seed":seed_value,"terrain_enabled":terrain_enabled,"event":event_name,"revision":event_revision,"time":event_time,"claimed":event_claimed,"boss_night":boss_night,"bosses_defeated":bosses_defeated,"attune":attune.duplicate()}
+	return {"wonders":realms.marks.keys(),"bell":bell,"casting":casting_found,"bell_side":bell_side,"seed":seed_value,"terrain_enabled":terrain_enabled,"event":event_name,"revision":event_revision,"time":event_time,"claimed":event_claimed,"boss_night":boss_night,"bosses_defeated":bosses_defeated,"attune":attune.duplicate()}
 func receive(data:Dictionary)->void:
 	if data.is_empty():return
 	terrain_enabled=bool(data.get("terrain_enabled",true))
@@ -85,6 +86,7 @@ func receive(data:Dictionary)->void:
 	for kind in data.get("attune",{}):
 		if kind in GameData.RARE:attune[kind]=maxi(int(attune.get(kind,0)),clampi(int(data.attune[kind]),0,FortAttune.MAX_RANK))
 	if int(data.revision)<event_revision:return
+	realms.read_marks(data)
 	var prior_bell:=bell
 	bell=clampi(int(data.get("bell",0)),0,Bell.SALVAGED)
 	bell_side=clampi(int(data.get("bell_side",0)),0,3)
@@ -127,8 +129,9 @@ func build_ring(parent:Node3D,level:int)->void:
 		# One node in six is the biome's own material, found nowhere else.
 		if i%6==5:kind=str(spec.rare)
 		var node:=Node3D.new();node.position=position;world.resource_root.add_child(node)
-		var model:=FortArt.asset({"wood":"pine_tree","stone":"stone_outcrop_b","crystal":"crystal_vein","iron":"iron_ore","aether":"aether_geode"}.get(kind,"crystal_vein"));node.add_child(model);node.rotation.y=angle
-		if kind in GameData.RARE:FortArt.tint(model,GameData.resource_color(kind))
+		var tree:String="birch_tree" if spec.rare=="resin" else ("elder_oak" if spec.rare=="bloom" else "pine_tree")
+		var model:=realms.ore(kind) if kind in GameData.RARE else FortArt.asset({"wood":tree,"stone":"stone_outcrop_b","crystal":"crystal_vein","iron":"iron_ore","aether":"aether_geode"}[kind])
+		node.add_child(model);node.rotation.y=angle
 		var animator:=FortPlayer.find_animation(model)
 		if animator and animator.has_animation("Idle"):animator.get_animation("Idle").loop_mode=Animation.LOOP_LINEAR;animator.play("Idle")
 		if kind=="wood":
@@ -147,7 +150,9 @@ func build_ring(parent:Node3D,level:int)->void:
 		if clear:transforms.append(Transform3D(Basis(Vector3.UP,angle).scaled(Vector3.ONE*random.randf_range(.8,1.4)),point))
 	var living_grove:bool=spec.name in ["AMBERWOOD","MYCELIUM HOLLOW"]
 	var batches:Array[MultiMeshInstance3D]=[]
-	if not living_grove:batches=FortLandscape.instance_asset(grove,spec.asset,transforms)
+	if not living_grove:
+		batches=FortLandscape.instance_asset(grove,realms.asset(spec.rare,"grove"),transforms)
+		for batch in batches:batch.material_override=FortArt.kiln_buildings
 	for index in transforms.size():
 		var pose:Transform3D=transforms[index]
 		if living_grove:
@@ -162,17 +167,17 @@ func build_ring(parent:Node3D,level:int)->void:
 			for x in [-2,2]:FortArt.box_collider(obstacle,Vector3(.8,4.2,.8),Vector3(x,2.1,0))
 			FortArt.box_collider(obstacle,Vector3(5,.5,.9),Vector3(0,4.1,0))
 		else:FortArt.box_collider(obstacle,Vector3(3.8,2.8,3.8),Vector3(0,1.4,0))
-	var rubble:Array[Transform3D]=[];var shrubs:Array[Transform3D]=[]
+	realms.populate(world,grove,level,spec.rare)
+	if DisplayServer.get_name()=="headless":return
+	var rubble:Array[Transform3D]=[]
 	for i in 14000:
 		var angle:=random.randf()*TAU;var point:=Vector3(sin(angle),0,cos(angle))*sqrt(random.randf_range(inner*inner,outer*outer))
 		if absf(point.x)<3.5 or absf(point.z)<3.5:continue
 		if i%45==0:rubble.append(Transform3D(Basis(Vector3.UP,angle).scaled(Vector3.ONE*random.randf_range(.18,.65)),point))
-		if i%65==0:shrubs.append(Transform3D(Basis(Vector3.UP,angle).scaled(Vector3.ONE*random.randf_range(.6,1.6)),point))
 		var side:=Vector3(cos(angle),0,sin(angle))*.09;var color:Color=spec.color.lightened(random.randf_range(.05,.25))
 		for vertex in [point-side+Vector3.UP*.03,point+Vector3.UP*random.randf_range(.25,.65),point+side+Vector3.UP*.03]:vertices.append(vertex);colors.append(color)
 	FortLandscape.instance_asset(grove,"moss_rock",rubble)
 	FortFoliage.populate(grove,world,inner+2,outer-2,seed_value+level*121,spec.name)
-	FortLandscape.instance_asset(grove,"fern" if spec.name in ["AMBERWOOD","ANCIENT GARDENS","MYCELIUM HOLLOW"] else "wildflowers",shrubs)
 	var grass:=MeshInstance3D.new();var grass_mat:=ShaderMaterial.new();grass_mat.shader=preload("res://assets/shaders/meadow_grass.gdshader");grass.material_override=grass_mat;grove.add_child(grass)
 	FortGround.ground_blades(grass,vertices,colors,3)
 	for i in 4:
@@ -213,6 +218,7 @@ func event_visual()->void:
 		var label:=Visuals.label_3d("CARAVAN / E FOR SHARED SUPPLIES",Color("#ffdb82"),2);event_node.add_child(label)
 	if is_instance_valid(event_node):event_node.visible=visible_cache
 func interact(id:int)->bool:
+	if realms.claim(world,id):return true
 	if event_name!="Supply Caravan" or event_claimed or world.players[id].position.distance_to(CACHE_POS)>3:return false
 	event_claimed=true;event_revision+=1
 	var received:Dictionary={}

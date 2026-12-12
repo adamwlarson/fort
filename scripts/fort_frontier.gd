@@ -1,5 +1,6 @@
 class_name FortFrontier
 extends Node3D
+const Wilds:=preload("res://scripts/fort_wilds.gd")
 
 const COSTS := [{"wood":50,"stone":40,"crystal":8},{"wood":90,"stone":70,"crystal":18}]
 var built_level := 1
@@ -90,7 +91,9 @@ func _build_ring(level:int)->void:
 		var zone:String=("RUSTSCAR QUARRY / IRON" if pos.x>10 else "ELDERWOOD / TIMBER") if level==2 else ("STORMGLASS BASIN / AETHER" if pos.z<0 else "FROSTVEIN RIDGE / IRON & CRYSTAL")
 		var label:=Visuals.label_3d(zone,Color("#b1e3d4"),3)
 		label.position+=FortGround.on(pos);grove.add_child(label)
-		for j in 5:FortLandscape.place(grove,"cliff_chunk",pos+Vector3(sin(j*1.25)*25,-0.5,cos(j*1.25)*25),j,0.7 if level==2 else 1.1)
+		for j in 5:
+			var cliff:=FortLandscape.place(grove,"cliff_chunk",pos+Vector3(sin(j*1.25)*25,-0.5,cos(j*1.25)*25),j,0.7 if level==2 else 1.1)
+			Wilds.strata(cliff,1 if level==2 else (2 if pos.z<0 else 3))
 	var rng:=RandomNumberGenerator.new();rng.seed=4100+level
 	var ferns:Array[Transform3D]=[]
 	var flowers:Array[Transform3D]=[]
@@ -121,3 +124,4 @@ func _build_ring(level:int)->void:
 	var grass:=MeshInstance3D.new()
 	var material:=ShaderMaterial.new();material.shader=preload("res://assets/shaders/meadow_grass.gdshader");grass.material_override=material;grove.add_child(grass)
 	FortGround.ground_blades(grass,verts,colors,3)
+	Wilds.settle(grove,world,level)

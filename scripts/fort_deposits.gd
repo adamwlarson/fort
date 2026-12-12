@@ -13,7 +13,7 @@ static func prepare(resource:Dictionary)->void:
 	if not model or not model.has_meta("solid_asset"):return
 	var chunks:=model.find_children("HarvestChunk_*","Node3D",true,false)
 	if chunks.size()!=6:return
-	# Rare materials reuse the crystal model with their own tint and emission.
+	# Include the resource kind so differently painted variants never share a bake.
 	var key:=str(model.get_meta("solid_asset"))+"/"+str(resource.kind)
 	var parts:=model.find_children("*","MeshInstance3D",true,false)
 	if not variants.has(key):variants[key]=bake(model,parts)

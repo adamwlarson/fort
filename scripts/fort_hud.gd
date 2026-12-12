@@ -314,6 +314,8 @@ func _process(delta:float)->void:
 	objective.text=world.objective_text()
 	objective.visible=not world.menu_open and not world.ended and (map.mode!=3 or world.local_build_mode)
 	objective.size=Vector2(500 if world.local_build_mode else 518,37)
+	notice.position.x=373 if world.local_build_mode else 340
+	notice.size.x=510 if world.local_build_mode else 600
 	notice.position.y=objective.position.y+objective.size.y+7
 	down_banner.position.y=notice.position.y
 	notice.visible=not world.menu_open and not down_banner.visible and not world.ended and (map.mode!=3 or world.local_build_mode)
@@ -338,7 +340,7 @@ func _process(delta:float)->void:
 			if world.construction.suggested.is_finite() and p.position.distance_to(world.build_position)>6:reason="Walk closer to the marked flank"
 			if reason.is_empty() and not world.can_afford(p,GameData.BUILD_ORDER[world.selected_build]):reason="Missing supplies"
 			var status:String="Click to place "+GameData.BUILD_ORDER[world.selected_build].capitalize() if reason.is_empty() else reason
-			build.text=status+"\nTab    Category      /      Wheel or 1–0    Select      /      Q    Rotate      /      X    Salvage      /      B    Close"
+			build.text=status+"\nZ   Building plans    /    Tab   Category    /    1–0   Select    /    Q   Rotate    /    X   Salvage    /    B   Close"
 
 func _update_work_panels(p: FortPlayer) -> void:
 	var working:bool=world.local_build_mode and not world.menu_open and p.health>0

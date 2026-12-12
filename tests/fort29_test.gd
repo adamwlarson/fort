@@ -134,11 +134,11 @@ func run()->void:
 	w._spawn_defense("CastleWall",Vector3(10,.6,0),PI*.5,false)
 	check(not b.pieces.has(FortPieces.key(P.EX,2,0,0)) and int(w.shared.wood)==wood+4 and b.pieces.has(keep_wall),"a castle wall replaces the piece in its slot and refunds it")
 	# --- build menu
-	w.select_tab(0);check(w.build_tabs().size()==6 and w.build_tab==0,"six build categories: two tower pages and four piece sets")
+	w.select_tab(0);check(w.build_tabs().size()==7 and w.build_tab==0 and w.build_tabs()[6]=="GUILD","two tower pages and five piece sets including guilds")
 	w.select_tab(3);check(w.build_tab==3 and b.selected()=="WoodWall","Tab reaches the timber set")
 	w.select_build_slot(3);check(b.selected()=="WoodDoor","number keys choose a piece in the open category")
 	w.cycle_build(1);check(b.selected()=="WoodRailing","the wheel walks the open category")
-	w.select_tab(6);check(w.build_tab==0,"categories wrap around")
+	w.select_tab(w.build_tabs().size());check(w.build_tab==0,"categories wrap around")
 	w.select_build(2);check(w.build_tab==0 and w.selected_build==2,"tower selection still works")
 	var total:=0
 	for tab in FortPieces.TABS:

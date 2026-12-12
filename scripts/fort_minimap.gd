@@ -229,6 +229,13 @@ func _draw()->void:
 	draw_circle(Vector2(0,-RADIUS+12),9,Color("#102127"))
 	caption(Vector2(-5,-RADIUS+17),"N",FortInterface.GOLD,13)
 	draw_line(Vector2(0,-RADIUS),Vector2(0,-RADIUS+5),FortInterface.PAPER,2)
+	for s in world.expedition.realms.shrines:
+		var there:=point(s.node.position)
+		if inside(there,6):
+			var tint:=Color(world.expedition.realms.PETALS[s.rare])
+			draw_circle(there,5.5,Color("#102332"))
+			diamond(there,tint,4.)
+			if world.expedition.realms.marks.has(s.rare):draw_circle(there,1.75,Color("#162637"))
 	for rect in rooms:
 		draw_rect(rect,Color("#293c3b"));draw_rect(rect,Color("#40534b"),false,1)
 	for patch in resources:draw_circle(patch.pos,2.6,GameData.resource_color(patch.kind).darkened(.15))

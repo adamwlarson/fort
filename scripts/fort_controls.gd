@@ -33,7 +33,9 @@ func _ready()->void:
 		["Hold R","Repair a defense or the hearth"],
 		["B   /   Tab","Build mode and category"],
 		["1–0   /   Wheel","Choose a defense or piece"],
-		["V","Guide a watchtower or return to free aim"],
+		["Z   /   V","Plans and suggested building sites"],
+		["L   /   Y","Draw a line or copy an aimed piece"],
+		["Ctrl + Z","Undo your latest build by day"],
 		["Q   /   Left click","Rotate or place"],
 		["X","Salvage the targeted building piece"]])
 	section(right,"KEEP & EXPEDITION",[

@@ -217,9 +217,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("travel"): world.cycle_travel(self)
 	if event.is_action_pressed("cycle_weapon"):world.cycle_weapon(self)
 	if event.is_action_pressed("build_mode"): world.toggle_build_mode()
-	if event.is_action_pressed("rotate_build"): world.build_rotation += PI / 4;world.pieces.turn+=1
+	if event.is_action_pressed("rotate_build"):
+		if world.pieces.plans.active:world.pieces.plans.rotation=(world.pieces.plans.rotation+1)&3
+		else:world.build_rotation += PI / 4;world.pieces.turn+=1
 	if world.local_build_mode:
 		if event is InputEventKey and event.pressed and not event.echo:
+			if event.physical_keycode==KEY_Z:
+				if event.ctrl_pressed:world.request_action("piece_undo")
+				else:world.pieces.plans.toggle()
+				return
+			if event.physical_keycode==KEY_V and world.pieces.plans.active:world.pieces.plans.suggest();return
+			if event.physical_keycode==KEY_L and world.build_tab>=2:world.pieces.plans.begin_line();return
+			if event.physical_keycode==KEY_Y:world.pieces.plans.sample();return
 			if event.physical_keycode==KEY_X:world.pieces.remove_aimed()
 			if event.physical_keycode==KEY_UP:world.pieces.lift=mini(world.pieces.lift+1,6)
 			if event.physical_keycode==KEY_DOWN:world.pieces.lift=maxi(world.pieces.lift-1,-6)
@@ -482,6 +491,7 @@ func _try_attack() -> void:
 	attack_buffer=0.0
 	attack_cooldown = GameData.WEAPONS[weapon].cooldown*FortStats.cooldown_multiplier(self)
 	if world.local_build_mode:
+		if world.build_tab>=2:attack_cooldown=.16
 		world.place_build()
 	elif mounted_ballista >= 0:
 		world.request_action("ballista", {"direction": shot_direction()})

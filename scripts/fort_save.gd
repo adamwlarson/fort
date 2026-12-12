@@ -64,6 +64,10 @@ static func validate(data:Variant)->String:
 	if s.ended or float(s.fort)<=0:return "This expedition has already ended"
 	if not s.castle.get("rooms") is Dictionary or not s.castle.rooms.has("0:0:0") or s.castle.rooms.size()>128:return "Invalid castle layout"
 	if not s.castle.has_all(["revision","research"]) or not s.expedition.has_all(["seed","event","revision","time","claimed","boss_night","bosses_defeated"]):return "Incomplete castle / world seed"
+	var wonders:Variant=s.expedition.get("wonders",[])
+	if not wonders is Array or wonders.size()>5:return "Invalid wonder designs"
+	for mark in wonders:
+		if mark not in GameData.RARE:return "Unknown wonder design"
 	if FortPieces.validate(s.get("pieces"))!="":return FortPieces.validate(s.get("pieces"))
 	if data.characters.size()>GameData.MAX_PLAYERS or data.enemies.size()>2000 or data.defenses.size()>10000 or data.resources.size()>20000:return "Save exceeds supported world limits"
 	for id in data.characters:

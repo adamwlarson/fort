@@ -86,7 +86,6 @@ var fx_materials:Dictionary={}
 var ready_votes: Dictionary = {}
 var revive_progress: Dictionary = {}
 var environment: Environment
-var sky_material: ProceduralSkyMaterial
 var sun: DirectionalLight3D
 var player_root: Node3D
 var enemy_root: Node3D
@@ -179,15 +178,6 @@ func _build_environment() -> void:
 	var env:=WorldEnvironment.new()
 	environment=Environment.new()
 	environment.background_mode=Environment.BG_SKY
-	var sky:=Sky.new()
-	sky_material=ProceduralSkyMaterial.new()
-	sky_material.sky_top_color=Color("#57818c")
-	sky_material.sky_horizon_color=Color("#b5c0ad")
-	sky_material.ground_horizon_color=Color("#778f76")
-	sky_material.ground_bottom_color=Color("#2c443b")
-	sky_material.sun_angle_max=2.0
-	sky.sky_material=sky_material
-	environment.sky=sky
 	environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color=Color("#b2c3d1")
 	environment.ambient_light_energy=0.3
@@ -271,6 +261,7 @@ func broadcast(method:String,args:Array=[]) -> void:
 func receive(method:String,args:Array) -> void:
 	if method=="recv_gain":readability.gain.callv(args);return
 	if method=="recv_loot":sound.play("chest",-9);readability.loot.callv(args);return
+	if method=="recv_bundle":pieces.plans.receive(args[0]);return
 	if method=="recv_castle":castle.receive(args[0]);return
 	if method in ["recv_piece","recv_piece_gone","recv_piece_hp","recv_drop"]:pieces.callv(method,args);return
 	if method not in ["recv_player","recv_remove_player","recv_snapshot","recv_full","recv_resource","recv_defense","recv_remove_defense","recv_enemy","recv_enemy_hit","recv_enemy_dead","recv_action","recv_fx","recv_notice","recv_warning","recv_phase","recv_health","recv_teleport","recv_mount","recv_end","recv_loadout"]:return
@@ -693,6 +684,8 @@ func server_action(id:int,kind:String,data:Dictionary) -> void:
 		"ability":_ability(id)
 		"build":
 			if _allow(id,"build",0.50):_build(id,data)
+		"piece_plan":pieces.plans.request(id,data)
+		"piece_undo":pieces.plans.undo(id)
 		"piece_place":pieces.request_place(id,data)
 		"piece_remove":pieces.request_remove(id,int(data.get("key",-1)))
 		"travel":
@@ -817,6 +810,7 @@ func _interact(id:int,held:=false,gate_id:=-1,gate_revision:=-1)->void:
 	if p.position.distance_to(FortHearthGrowth.STOCKPILE)<3.2 and p.total_carried()>0:
 		_deposit(id)
 		return
+	if FortPieces.Guilds.interact(self,id,held):return
 	if expedition.interact(id) or progression.interact(id) or encounters.interact(id):return
 	var castle_key:=castle.nearest(p.position)
 	if castle_key!="" and castle.rooms[castle_key].task!="":castle.work(id,castle_key);return
@@ -902,6 +896,7 @@ func recv_resource(id:int,amount:int,hit:bool)->void:
 		for chunk in node.find_children("HarvestChunk_*","Node3D",true,false):
 			chunk.visible=chunk.name.get_slice("_",1).to_int()<chunks
 		if r.has("deposit"):FortGround.Deposits.show_chunks(r,chunks)
+		if r.kind in GameData.RARE:node.get_child(0).scale=Vector3.ONE*(.52+.08*chunks)
 		if hit and amount<previous:
 			FortParticles.mineral_hit(self,node.global_position,r.kind=="crystal")
 			if r.kind in ["crystal","aether"] or r.kind in GameData.RARE:sound.play_at("crystal",node.global_position+Vector3.UP,-6.0)
@@ -929,13 +924,13 @@ func recv_resource(id:int,amount:int,hit:bool)->void:
 			if is_instance_valid(node) and r.amount<=0:node.hide())
 	else:node.hide()
 
-func _deposit(id:int)->void:
+func _deposit(id:int,at:=FortHearthGrowth.STOCKPILE)->void:
 	var p:FortPlayer=players[id]
 	var amount:=p.total_carried()
 	for kind in GameData.RESOURCES:shared[kind]=int(shared.get(kind,0))+int(p.carrying.get(kind,0))
 	credit_crystals(int(p.carrying.crystal))
 	p.carrying={"wood":0,"stone":0,"crystal":0}
-	broadcast("recv_fx",[FortHearthGrowth.STOCKPILE+Vector3.UP,Color("#f2d18a"),"+%d to shared stock"%amount,"deposit"])
+	broadcast("recv_fx",[at+Vector3.UP,Color("#f2d18a"),"+%d to shared stock"%amount,"deposit"])
 
 # Only newly earned resources count. Moving, buying and refunding shared stock do not.
 func credit_crystals(amount:int)->void:
@@ -1039,21 +1034,28 @@ func toggle_build_mode()->void:
 	construction.suggested=Vector3.INF
 	local_build_mode=not local_build_mode
 	if not local_build_mode and is_instance_valid(preview):preview.hide()
-	if not local_build_mode:pieces.hide()
+	if not local_build_mode:pieces.plans.reset();pieces.hide()
 
 func select_build(index:int)->void:
+	pieces.plans.reset()
 	selected_build=clampi(index,0,GameData.BUILD_ORDER.size()-1)
 	build_tab=selected_build/10
 	local_build_mode=true
 
 func select_build_slot(slot:int)->void:
 	if local_build_mode and build_tab>=2:
+		if pieces.plans.active:
+			if slot<pieces.plans.BOOK.size():pieces.plans.choose(slot)
+			return
+		if pieces.plans.line:pieces.plans.reset()
 		if slot<FortPieces.TABS[build_tab-2].items.size():pieces.select(build_tab-2,slot)
 		return
 	var index:=(selected_build/10)*10+slot if local_build_mode else slot
 	if index<GameData.BUILD_ORDER.size():select_build(index)
 
 func cycle_build(step:int)->void:
+	if pieces.plans.active:pieces.plans.choose(pieces.plans.index+step);return
+	if pieces.plans.line:pieces.plans.reset()
 	if build_tab>=2:pieces.cycle(step);return
 	select_build(posmod(selected_build+step,GameData.BUILD_ORDER.size()))
 
@@ -1064,6 +1066,7 @@ func build_tabs()->PackedStringArray:
 	return names
 
 func select_tab(tab:int)->void:
+	pieces.plans.reset()
 	build_tab=posmod(tab,build_tabs().size());local_build_mode=true
 	if build_tab<2:selected_build=mini(build_tab*10,GameData.BUILD_ORDER.size()-1)
 	else:pieces.select(build_tab-2,pieces.index if pieces.tab==build_tab-2 else 0)
@@ -1943,6 +1946,8 @@ func opening_hint()->String:
 			var gap:=local_player().position.distance_to(construction.suggested)
 			return ("Move %dm closer"%ceili(gap-5.7) if gap>6 else "Click to place") + "   ·   Tower reach 17m   ·   V free aim"
 		return "V   Show a clear flank   ·   Click to place   ·   B to close"
+	if local_build_mode and pieces.plans.active:return "Master plans   ·   Every part stays editable"
+	if local_build_mode and build_tab>=2:return "Z   Master plans     ·     L   Line     ·     Y   Copy"
 	if local_build_mode:return "Prepare "+heading+"  ·  Leave a path to the hearth"
 	var builder:=local_player()
 	if count==2 and builder and builder.role_id==3:
@@ -1961,6 +1966,9 @@ func objective_text()->String:
 	if p and p.position.length()>24:
 		var seconds:=ceili(p.position.length()/GameData.class_data(p.class_id).speed)
 		if phase_time<seconds+18:return "Dusk is close  ·  Head home now  ·  About %ds on foot"%seconds
+	if p and not local_build_mode and p.position.length()>=243. and hearth_level>=4:
+		var region:=expedition.biome(clampi(4+floori((p.position.length()-243.)/80.),4,hearth_level))
+		return expedition.realms.direction(p.position,region)
 	if wave==0:return opening_hint()
 	if expedition.event_name=="Warband Scouts" and not expedition.event_claimed:return expedition.event_description()
 	if expedition.bell==FortExpedition.Bell.BROKEN:
@@ -1980,7 +1988,11 @@ func context_prompt(p:FortPlayer)->String:
 
 	for record in castle.perimeter.get("segments",{}).values():
 		if not defenses.has(int(record.id)) and p.position.distance_to(record.pos)<4:return FortGlyphs.t("HOLD R   Rebuild wall breach   6{stone}  2{wood}")
-	if FortMerchant.nearest(self,p.position)!="":return "E / Trade at merchant tent for shared gold"
+	var wonder:=expedition.realms.nearby(p.position)
+	if not wonder.is_empty() and not expedition.realms.marks.has(wonder.rare):return "E   Bind %s   ·   +5 shared %s and a relic design"%[expedition.realms.NAMES[wonder.rare],GameData.resource_name(wonder.rare)]
+	var station:=FortPieces.Guilds.nearest(self,p.position)
+	if station!=-1:return FortPieces.Guilds.prompt(self,station)
+	if FortMerchant.nearest(self,p.position)!="":return "E / Trade for shared gold"
 	if FortCooking.nearest(self,p.position)>=0:return "E   Cooking pot   /   cook game and eat for health and a boost"
 	if expedition.event_name=="Supply Caravan" and not expedition.event_claimed and p.position.distance_to(FortExpedition.CACHE_POS)<3:return "E / Claim caravan supplies for the crew"
 	if p.mounted_ballista>=0:return "HOLD CLICK fire ballista   /   E dismount"

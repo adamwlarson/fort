@@ -5,6 +5,7 @@ shader_type spatial;
 uniform float ward_radius = 73.0;
 uniform float water_level = -4.0;
 uniform vec3 ring_color[5] : source_color;
+uniform int ring_kind[5];
 varying vec3 world_pos;
 varying vec3 world_normal;
 varying float cleared;
@@ -41,13 +42,40 @@ void fragment(){
     vec3 storm=mix(vec3(0.19,0.20,0.31),vec3(0.29,0.29,0.39),broad);
     vec3 frost=mix(vec3(0.30,0.36,0.39),vec3(0.47,0.52,0.52),broad);
     meadow=mix(meadow,mix(storm,frost,smoothstep(-12.0,12.0,p.y)),outer);
+    vec3 glint=vec3(0.);
     // Expedition biomes beyond the third ring take their colour from this run's order.
     float band=(r+(broad-0.5)*22.0-243.0)/80.0;
     if(band>-0.2){
         int index=clamp(int(floor(band)),0,4);
-        vec3 here=ring_color[index]*(0.62+broad*0.45);
-        vec3 next=ring_color[min(index+1,4)]*(0.62+broad*0.45);
-        vec3 biome=mix(here,next,smoothstep(0.86,1.0,fract(max(band,0.0)))*step(band,4.0));
+        int culture=ring_kind[index];
+        float phase=smoothstep(.0,.1,fract(band))*(1.-smoothstep(.9,1.,fract(band)));
+        float streak=fbm(p*.30+vec2(1.4*broad));
+        float veins=1.-smoothstep(.015,.048,abs(streak-.48));
+        vec3 here=ring_color[index]*(.66+broad*.56);
+        vec3 local=here;
+        float clusters=smoothstep(.25,.74,streak);
+        if(culture==0){
+            local=mix(vec3(.24,.142,.058),vec3(.62,.373,.084),clusters);
+            local=mix(local,vec3(.89,.59,.14),smoothstep(.6,.75,detail)*.51);
+        }else if(culture==1){
+            local=mix(vec3(.105,.066,.21),vec3(.29,.22,.46),clusters);
+            glint=vec3(.09,.66,.68)*veins*smoothstep(.47,.72,broad)*.5;
+        }else if(culture==2){
+            local=mix(vec3(.075,.066,.103),vec3(.32,.115,.071),clusters);
+            float cracks=veins*smoothstep(.28,.71,broad);
+            glint=vec3(1.,.24,.015)*cracks*(.56+.17*sin(TIME*1.7+streak*8.+p.x*.7));
+        }else if(culture==3){
+            local=mix(vec3(.17,.44,.63),vec3(.78,.92,.99),clusters);
+            local=mix(local,vec3(.91,.98,1.),veins*.34);
+            glint=vec3(.08,.15,.2)*veins;
+        }else{
+            local=mix(vec3(.062,.218,.16),vec3(.41,.61,.24),clusters);
+            local=mix(local,vec3(.93,.40,.55),step(.8,detail)*.54);
+        }
+        here=mix(here,local,.94*phase);
+        glint*=phase*(1.-smoothstep(74.,139.,length(VERTEX)));
+        float seam=smoothstep(.86,1.,fract(max(band,0.0)))*step(band,4.);
+        vec3 biome=mix(here,ring_color[min(index+1,4)]*(.66+broad*.56),seam);
         meadow=mix(meadow,biome,smoothstep(-0.2,0.08,band)*(1.0-smoothstep(650.0,720.0,r)));
     }
     float d=min(segment(p,vec2(0),vec2(0,12)),segment(p,vec2(0,12),vec2(-31,28)));
@@ -125,5 +153,5 @@ void fragment(){
     // The ward: a thin line of light where the frontier ends.
     float line=1.0-smoothstep(.10,.34,abs(r-ward_radius));
     ALBEDO=mix(ALBEDO,vec3(.45,.71,.65),line*.85);
-    EMISSION=vec3(.45,.71,.65)*line*.55;
+    EMISSION=vec3(.45,.71,.65)*line*.55+glint*(1.-path)*(1.-rocky);
 }

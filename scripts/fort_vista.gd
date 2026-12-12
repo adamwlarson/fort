@@ -62,6 +62,7 @@ static func update_light(world:FortWorld,delta:float,t:float)->void:
 	sky.set_shader_parameter("night",lerpf(amount,1.0 if night else 0.0,blend))
 	var glow:float=sky.get_shader_parameter("dusk") if sky.get_shader_parameter("dusk")!=null else 0.0
 	sky.set_shader_parameter("dusk",lerpf(glow,edge,blend))
+	if world.expedition:world.expedition.realms.climate(world,delta,blend,edge)
 	if woods:woods.set_shader_parameter("daylight",1.0-amount)
 	if range_material:
 		range_material.set_shader_parameter("haze",world.environment.fog_light_color)

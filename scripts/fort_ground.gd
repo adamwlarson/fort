@@ -361,6 +361,7 @@ static func build(world:FortWorld)->void:
 	var tints:PackedColorArray=[]
 	for level in range(4,9):tints.append(world.expedition.biome(level).color)
 	material.set_shader_parameter("ring_color",tints)
+	material.set_shader_parameter("ring_kind",PackedInt32Array(world.expedition.order))
 	fine.clear();nodes.clear();chunk_pads.clear()
 	for i in GRID*GRID:fine.append(PackedFloat32Array());nodes.append({});chunk_pads.append(null)
 	_collect(world)
@@ -663,6 +664,15 @@ static func _settle(entry:Array,area:=Rect2())->void:
 			var mesh:=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays);holder.mesh=mesh
 
 ## Re-seat everything registered, or only what stands inside `area`.
+# Evicted groundcover tiles leave no instance data in the terrain registry.
+static func prune_batches()->void:
+	var kept:Array=[]
+	for entry in grounded:
+		if not is_instance_valid(entry[0]):continue
+		if entry[1]==1 and entry[0].get_parent().is_queued_for_deletion():continue
+		kept.append(entry)
+	grounded=kept
+
 static func resettle(area:=Rect2())->void:
 	var live:Array=[]
 	for entry in grounded:

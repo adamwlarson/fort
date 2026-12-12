@@ -36,8 +36,11 @@ func run()->void:
 	for level in range(4,9):check(w.frontier.has_node("BiomeTier%d"%level),"random biome ring %d exists"%level)
 	var camera:=Camera3D.new();w.add_child(camera);camera.current=true;camera.position=Vector3(289,22,30);camera.look_at(Vector3(280,2,0));w.hud.hide();await capture("fort9_biome")
 	for level in range(4,9):
-		var grove:=w.frontier.get_node("BiomeTier%d"%level);var batches:=grove.find_children("*_batch","MultiMeshInstance3D",false,false)
-		var point:Vector3=batches[0].multimesh.get_instance_transform(0).origin
+		var grove:=w.frontier.get_node("BiomeTier%d"%level)
+		var wonders:=grove.find_children("Wonder*","Node3D",false,false)
+		check(not wonders.is_empty(),"tier %d has a roadside landmark even on a headless host"%level)
+		if wonders.is_empty():continue
+		var point:Vector3=wonders[0].global_position
 		camera.position=point+Vector3(13,6,15);camera.look_at(point+Vector3.UP*2);await capture("fort9_biome_%d"%level)
 	# Accurate salvage: reserve build and upgrade costs, complete, then remove once.
 	p.position=Vector3(0,0,25);w._spawn_defense("Watchtower",Vector3(0,0,22),0,false);var id:int=w.next_defense_id-1

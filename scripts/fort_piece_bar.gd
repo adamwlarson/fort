@@ -22,7 +22,8 @@ func _process(_delta:float)->void:
 	visible=world.local_build_mode and not world.menu_open and not world.ended and p!=null and p.health>0
 	if not visible:return
 	# Rebuild only on selection or stock changes, including co-op deposits.
-	var state:=[world.build_tab,world.pieces.index,world.hearth_level,hash(world.shared)]
+	var plans:=world.pieces.plans
+	var state:=[world.build_tab,world.pieces.index,world.hearth_level,hash(world.shared),plans.active,plans.index,plans.line,world.expedition.realms.marks.size()]
 	if state!=last_selection:
 		last_selection=state
 		queue_redraw()
@@ -30,87 +31,61 @@ func _process(_delta:float)->void:
 func text(pos:Vector2,value:String,color:Color,size:int,width:=-1.0)->void:
 	draw_string(ThemeDB.fallback_font,pos,value,HORIZONTAL_ALIGNMENT_LEFT,width,size,color)
 
+const DRAWINGS:=preload("res://assets/patterns38.png")
+func illustration(number:int,at:Vector2,size:float)->void:
+	var from:=Rect2((number%8)*144,(number/8)*120,144,120)
+	var dest:=Rect2(at,Vector2(size,size*5./6.))
+	draw_texture_rect_region(DRAWINGS,Rect2(dest.position+Vector2(0,3),dest.size),from,Color(0,0,0,.56))
+	draw_texture_rect_region(DRAWINGS,dest,from)
+
 func _draw()->void:
+	var plans:=world.pieces.plans
 	var tabs:=world.build_tabs();var width:=375.0/tabs.size()
-	for i in tabs.size():
-		var rect:=Rect2(LEFT+i*width,34,width-4,26)
-		draw_style_box(active if i==world.build_tab else frame,rect)
-		draw_string(ThemeDB.fallback_font,rect.position+Vector2(0,18),tabs[i],HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,12,FortInterface.PAPER if i==world.build_tab else FortInterface.MUTED)
+	if plans.active:
+		draw_style_box(frame,Rect2(LEFT,30,370,36))
+		text(Vector2(LEFT+16,53),"Z    /    MASTER PLANS",FortInterface.GOLD,15)
+		text(Vector2(LEFT+239,52),"1–8   ·   Wheel",FortInterface.MUTED,13)
+	else:
+		for i in tabs.size():
+			var rect:=Rect2(LEFT+i*width,34,width-3,26)
+			draw_style_box(active if i==world.build_tab else frame,rect)
+			draw_string(ThemeDB.fallback_font,rect.position+Vector2(0,17),tabs[i],HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,10,FortInterface.PAPER if i==world.build_tab else FortInterface.MUTED)
 	if world.build_tab<2:return
-	var items:Array=FortPieces.TABS[world.build_tab-2].items
+	var items:Array=plans.BOOK if plans.active else FortPieces.TABS[world.build_tab-2].items
+	var selected:int=plans.index if plans.active else world.pieces.index
+	var h:=99. if plans.active else 83.
+	var start:=75. if plans.active else TOP
+	var desc:=""
+	var base:=8
+	for j in range(world.build_tab-2):base+=FortPieces.TABS[j].items.size()
 	for i in items.size():
-		var spec:Dictionary=FortPieces.KINDS[items[i]]
-		var rect:=Rect2(Vector2(LEFT+(i%2)*STEP.x,TOP+int(i/2)*STEP.y),CARD)
-		var chosen:bool=i==world.pieces.index
+		var rect:=Rect2(Vector2(LEFT+(i%2)*STEP.x,start+int(i/2)*h),Vector2(CARD.x,h-5))
+		var chosen:=i==selected
+		var at:=rect.position
+		var spec:Dictionary={}
+		if plans.active:
+			var price:Dictionary={}
+			for entry in plans.recipe(i,FortPieces.key(0,0,0,0),0):
+				var fee:=FortPieces.cost(entry.kind)
+				for r in fee:price[r]=int(price.get(r,0))+fee[r]
+			spec={"name":items[i][0],"tier":items[i][2],"cost":price,"desc":items[i][1]}
+		else:spec=FortPieces.KINDS[items[i]]
+		if chosen:desc=spec.desc
 		draw_style_box(active if chosen else frame,rect)
-		text(rect.position+Vector2(9,21),"%d  %s"%[i+1,spec.name],FortInterface.GOLD if chosen else FortInterface.PAPER,14,CARD.x-12)
-		thumbnail(rect.position+Vector2(150,48),items[i],spec)
-		text(rect.position+Vector2(9,45),FortGlyphs.cost(spec.cost),FortInterface.PAPER,13)
-		var missing:PackedStringArray=[]
+		text(at+Vector2(11,19),"%d  %s"%[(i+1)%10,spec.name],FortInterface.GOLD if chosen else FortInterface.PAPER,13,166)
+		illustration(i if plans.active else base+i,at+(Vector2(101,24) if plans.active else Vector2(109,21)),74 if plans.active else 62)
+		text(at+Vector2(10,44),FortGlyphs.cost(spec.cost),FortInterface.PAPER,12,108)
+		var missing:Dictionary={}
 		for resource in spec.cost:
 			var short:=int(spec.cost[resource])-int(world.shared.get(resource,0))
-			if short>0:missing.append("%d%s"%[short,FortGlyphs.g(resource)])
-		var note:="READY" if missing.is_empty() else "Short by "+" ".join(missing)
-		if world.hearth_level<int(spec.get("tier",1)):note="NEEDS HEARTH TIER %d"%spec.tier
-		text(rect.position+Vector2(9,69),note,FortInterface.JADE if note=="READY" else FortInterface.WARNING,12)
-	var chosen_spec:Dictionary=FortPieces.KINDS[world.pieces.selected()]
-	var rows:=ceili(items.size()/2.0)
-	var box:=Rect2(LEFT,TOP+rows*STEP.y+2,370,60)
+			if short>0:missing[resource]=short
+		var note:="Ready" if missing.is_empty() else "Need "+FortGlyphs.cost(missing)
+		if world.hearth_level<int(spec.get("tier",1)):note="Hearth %d"%spec.tier
+		if spec.get("station","") in GameData.RARE and not world.expedition.realms.marks.has(spec.station):
+			note="Find  ·  Tier %d"%(3+world.expedition.rare_rank(spec.station))
+		text(at+Vector2(10,65),note,FortInterface.JADE if note=="Ready" else FortInterface.WARNING,11,108)
+	var box:=Rect2(LEFT,start+ceili(items.size()/2.0)*h+1,370,81)
 	draw_style_box(frame,box)
-	draw_multiline_string(ThemeDB.fallback_font,box.position+Vector2(8,19),chosen_spec.desc,HORIZONTAL_ALIGNMENT_LEFT,350,13,3,FortInterface.MUTED)
-
-## Miniature axonometric sketches in the recipe book.
-func thumbnail(c:Vector2,kind:String,spec:Dictionary)->void:
-	var ink:=Color("#0c2439")
-	var gild:=FortInterface.GOLD
-	var base:=Color("#be895b") if spec.mat=="wood" else Color("#8caabb")
-	var shade:=base.darkened(.42)
-	var face:=base.lightened(.28)
-	if kind=="BannerPole":
-		draw_line(c+Vector2(-8,-16),c+Vector2(-8,19),gild,2.,true)
-		draw_colored_polygon(PackedVector2Array([c+Vector2(-7,-14),c+Vector2(14,-11),c+Vector2(8,-5),c+Vector2(12,4),c+Vector2(-7,1)]),Color("#be453a"))
-		FortInterface.diamond(self,c+Vector2(1,-6),4,FortInterface.JADE)
-	elif kind=="Brazier":
-		draw_colored_polygon(PackedVector2Array([c+Vector2(-8,-2),c+Vector2(-5,-14),c+Vector2(-2,-9),c+Vector2(4,-19),c+Vector2(8,-2)]),Color("#e76733"))
-		draw_colored_polygon(PackedVector2Array([c+Vector2(-4,-1),c+Vector2(3,-11),c+Vector2(5,-1)]),Color("#ffe797"))
-		draw_rect(Rect2(c+Vector2(-3,3),Vector2(6,12)),base)
-		draw_line(c+Vector2(-8,15),c+Vector2(8,15),face,3.,true)
-		draw_colored_polygon(PackedVector2Array([c+Vector2(-12,-2),c+Vector2(12,-2),c+Vector2(6,5),c+Vector2(-6,5)]),gild)
-	elif spec.get("roof",false) or spec.get("shape","")=="gable":
-		var height:=20 if kind.ends_with("Spire") else (12 if kind.ends_with("Peak") else 6)
-		var peak:=c+Vector2(-12 if kind.ends_with("Slope") else 0,-height)
-		var eave:=c+Vector2(0,13)
-		draw_colored_polygon(PackedVector2Array([peak,c+Vector2(-19,5),eave]),face)
-		draw_colored_polygon(PackedVector2Array([peak,eave,c+Vector2(19,5)]),shade)
-		draw_polyline(PackedVector2Array([c+Vector2(-19,5),eave,c+Vector2(19,5)]),gild,2.,true)
-		if kind.ends_with("Spire") or kind.ends_with("Cap"):FortInterface.diamond(self,peak,3,gild)
-	elif spec.slot=="deck" or spec.get("shape","")=="stairs":
-		var stairs:bool=spec.get("shape","")=="stairs"
-		var total:=4 if stairs else 1
-		for i in total:
-			var o:=c+Vector2(0,9-i*6 if stairs else -3)
-			var x:=Vector2(18-2*i,0)
-			var y:=Vector2(0,7-i)
-			var h:=Vector2(0,8 if kind=="Foundation" else 4)
-			draw_colored_polygon(PackedVector2Array([o-x,o-y,o+x,o+y]),face)
-			draw_colored_polygon(PackedVector2Array([o-x,o+y,o+y+h,o-x+h]),base)
-			draw_colored_polygon(PackedVector2Array([o+x,o+y,o+y+h,o+x+h]),shade)
-			draw_line(o-x,o+y,base.lightened(.54),1.,true)
-	elif spec.slot=="corner":
-		draw_rect(Rect2(c+Vector2(-5,-14),Vector2(10,29)),base)
-		draw_rect(Rect2(c+Vector2(0,-14),Vector2(5,29)),shade)
-		for y in [-13,14]:draw_line(c+Vector2(-8,y),c+Vector2(8,y),face,4.,true)
-	else:
-		var height:=16 if spec.get("shape","")=="low" else 29
-		var top:=c+Vector2(-14,14-height)
-		draw_rect(Rect2(top,Vector2(28,height)),base)
-		for i in [8,17,25]:
-			if i<height:draw_line(top+Vector2(0,i),top+Vector2(28,i),shade,1.,true)
-		draw_line(top-Vector2(2,0),top+Vector2(30,0),face,3.,true)
-		if spec.get("shape","")=="doorway":
-			draw_rect(Rect2(c+Vector2(-6,-4),Vector2(12,18)),ink)
-			draw_circle(c+Vector2(0,-4),6,ink)
-			if spec.get("door",false):draw_line(c+Vector2(-5,6),c+Vector2(5,6),gild,2.,true)
-		elif kind.ends_with("Window") or kind.ends_with("Slit"):
-			draw_rect(Rect2(c-Vector2(3,8),Vector2(6,12)),ink)
-			draw_line(c+Vector2(0,-7),c+Vector2(0,3),gild,2.,true)
+	draw_multiline_string(ThemeDB.fallback_font,box.position+Vector2(12,18),desc,HORIZONTAL_ALIGNMENT_LEFT,345,12,3,FortInterface.PAPER)
+	var guide:="Z   Pieces     ·     V   Find a site     ·     Q   Turn" if plans.active else "Z   Plans    ·    L   Line    ·    Y   Copy    ·    Ctrl + Z   Undo"
+	text(box.position+Vector2(12,67),guide,FortInterface.GOLD,12,348)

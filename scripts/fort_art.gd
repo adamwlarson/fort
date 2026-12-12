@@ -23,11 +23,13 @@ static func asset(key: String) -> Node3D:
 	if exporting: return null
 	if key in ["elder_oak","pine_tree","birch_tree"]:key="kiln_"+key
 	if key=="horse":key="kiln_cob"
+	var original:=key
+	if key=="cliff_chunk":key="kiln_crag"
 	var path := "res://assets/models/fort/" + key + ".glb"
 	if not ResourceLoader.exists(path): return null
 	if not scene_cache.has(path):scene_cache[path]=load(path)
 	var model:Node3D=(scene_cache[path] as PackedScene).instantiate()
-	FortSolids.attach(model,key)
+	FortSolids.attach(model,original)
 	if key.begins_with("kiln_"):
 		if not kiln_paint:
 			kiln_paint=ShaderMaterial.new()
