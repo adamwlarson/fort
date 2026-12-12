@@ -1,6 +1,6 @@
-# Fort 38 · Connecting up to eight dwarves
+# Fort 39 · Connecting up to eight dwarves
 
-1. Extract the ZIP on every PC. Everyone must run Fort 38. Older builds may use different networking messages. One host and seven guests can play together.
+1. Extract the ZIP on every PC. Everyone must run Fort 39. Older builds may use different networking messages. One host and seven guests can play together.
 2. On the host, open Network settings, choose a UDP port (default 24567) and click Host Fort. Leave the lobby open.
 3. In the lobby, pick the IP for the adapter actually connected to your home network, usually Ethernet or Wi-Fi. Copy IP copies just the address. VirtualBox, Hyper-V, WSL, and VPN adapters can have different, unusable addresses for your other PC.
 4. On the other PC, enter that host IP and exactly the same port. Click Join Crew, then Ready Up. The host starts the expedition.

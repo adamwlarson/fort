@@ -135,8 +135,7 @@ func build_ring(parent:Node3D,level:int)->void:
 		var animator:=FortPlayer.find_animation(model)
 		if animator and animator.has_animation("Idle"):animator.get_animation("Idle").loop_mode=Animation.LOOP_LINEAR;animator.play("Idle")
 		if kind=="wood":
-			var trunk:=StaticBody3D.new();trunk.name="TreeTrunk";node.add_child(trunk)
-			var shape:=CollisionShape3D.new();var cylinder:=CylinderShape3D.new();cylinder.radius=.24;cylinder.height=1.8;shape.shape=cylinder;shape.position.y=.9;trunk.add_child(shape)
+			FortSolids.trunk(node,model,tree)
 		world.resource_nodes[1000+level*100+i]={"kind":kind,"amount":6 if kind in ["crystal","aether"] or kind in GameData.RARE else 12,"node":node,"animation":animator,"respawn":0.0}
 		if kind in GameData.RARE:world.resource_nodes[1000+level*100+i].merge({"capacity":6,"species":GameData.resource_name(kind)})
 	var transforms:Array[Transform3D]=[]
@@ -151,6 +150,11 @@ func build_ring(parent:Node3D,level:int)->void:
 	var living_grove:bool=spec.name in ["AMBERWOOD","MYCELIUM HOLLOW"]
 	var batches:Array[MultiMeshInstance3D]=[]
 	if not living_grove:
+		# Ground batches sink underwater decoration. Leave the same openings
+		# in the collision field for wading players, on guests and hosts alike.
+		for i in range(transforms.size()-1,-1,-1):
+			var at:=transforms[i].origin
+			if FortGround.height(at.x,at.z)<FortGround.WATER:transforms.remove_at(i)
 		batches=FortLandscape.instance_asset(grove,realms.asset(spec.rare,"grove"),transforms)
 		for batch in batches:batch.material_override=FortArt.kiln_buildings
 	for index in transforms.size():
@@ -166,7 +170,7 @@ func build_ring(parent:Node3D,level:int)->void:
 		if spec.name=="ANCIENT GARDENS":
 			for x in [-2,2]:FortArt.box_collider(obstacle,Vector3(.8,4.2,.8),Vector3(x,2.1,0))
 			FortArt.box_collider(obstacle,Vector3(5,.5,.9),Vector3(0,4.1,0))
-		else:FortArt.box_collider(obstacle,Vector3(3.8,2.8,3.8),Vector3(0,1.4,0))
+		else:FortSolids.outcrop(obstacle,spec.rare)
 	realms.populate(world,grove,level,spec.rare)
 	if DisplayServer.get_name()=="headless":return
 	var rubble:Array[Transform3D]=[]

@@ -93,6 +93,7 @@ static func carpet(grove:Node3D,w:FortWorld,id:int,anchor:Vector3)->void:
 			p=target*((76. if id<2 else 157.)+float(j-28)*1.03)
 			p+=target.rotated(Vector3.UP,PI/2.)*rng.randf_range(3.4,7.6)*(1. if j%2==1 else -1.)
 		if absf(p.x)<4. or absf(p.z)<4. or FortTerrain.reserved(p,w.expedition.seed_value):continue
+		if FortProgression.SITES.any(func(site):return site.get("village",false) and FortGround.flat(site.pos,p)<14.):continue
 		if id==0 and p.x>117 and p.x<151 and p.z>-15 and p.z<32:continue
 		var tile:=Vector2i(floori(p.x/48.),floori(p.z/48.))
 		if not cells.has(tile):

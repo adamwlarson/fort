@@ -53,7 +53,7 @@ func _ready() -> void:
 	internet.changed.connect(_refresh_internet)
 	# Every game RPC goes through the host; no peer-to-peer relay is needed.
 	multiplayer.server_relay = false
-	get_window().title = "FORT — The Far Realms"
+	get_window().title = "FORT — The Living Roads"
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
@@ -123,7 +123,7 @@ func _build_menu() -> void:
 	title.add_theme_constant_override("shadow_offset_y",4)
 	menu.add_child(title)
 	var subtitle:=Label.new()
-	subtitle.text="T H E    F A R    R E A L M S"
+	subtitle.text="T H E    L I V I N G    R O A D S"
 	subtitle.position=Vector2(164,113)
 	subtitle.add_theme_font_size_override("font_size",15)
 	subtitle.add_theme_color_override("font_color",FortInterface.PAPER)

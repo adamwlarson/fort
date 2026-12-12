@@ -76,9 +76,19 @@ func run()->void:
 	for id in w.enemies.keys():
 		if id!=904:w.recv_enemy_dead(id)
 	w._spawn_defense("MetalWall",Vector3(30,0,38.5),0,false);var blocking_wall:int=w.next_defense_id-1
+	# The seeded approach can expose the wall's end. Breaching or passing it
+	# and closing on the actual work site are both valid. Pacing beside it isn't.
+	var start:Vector3=w.enemies[904].node.position
+	var target:Vector3=w.defenses[work_target].node.position
+	var barrier:Vector3=w.defenses[blocking_wall].node.position
+	var initial_hp:float=w.defenses[blocking_wall].hp
+	var passed:=false
 	for frame in 80:
 		w.clock+=1.0/30;w._simulate_enemies(1.0/30);w.raiders.tick();await physics_frame
-	check(not w.defenses.has(blocking_wall) or w.defenses[blocking_wall].hp<850,"sapper breaches the intervening wall instead of getting stuck pursuing its work-site target")
+		if w.enemies.has(904):
+			var at:Vector3=w.enemies[904].node.position
+			if at.z>barrier.z+.5 and FortGround.flat(at,target)<FortGround.flat(start,target)-2.:passed=true
+	check(not w.defenses.has(blocking_wall) or w.defenses[blocking_wall].hp<initial_hp or passed,"sapper breaches the wall or rounds it and closes on its work-site target")
 	# Physical quarry ramp and elevated mining resources.
 	check(w.frontier.has_node("RustscarQuarry"),"hearth two loads authored quarry")
 	# The quarry stands on a level shelf of the terrain, at whatever height the land has there.

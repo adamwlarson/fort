@@ -18,6 +18,12 @@ const REACH:=18.0
 const DIRS:=[Vector2i(1,0),Vector2i(-1,0),Vector2i(0,1),Vector2i(0,-1)]
 const Guilds:=preload("res://scripts/fort_guilds.gd")
 const KINDS:={
+	"SpringWell":{"name":"Spring well","station":"hamlet_fountain","slot":"fill","shape":"station","gift":6,"favor":2,"goods":"stone","yield_count":6,"cost":{"wood":8,"stone":18},"hp":440.0,"mat":"stone","scale":0.85,"radius":1.0,"height":1.4,"desc":"Grants 6 stone at dawn. One delivery per design. Earn at Bramblewick rank 2."},
+	"HarvestMill":{"name":"Harvest mill","station":"hamlet_wick_mill","slot":"fill","shape":"station","gift":6,"favor":4,"goods":"wood","yield_count":12,"cost":{"wood":30,"stone":16,"crystal":4},"hp":440.0,"mat":"stone","scale":0.409,"radius":0.85,"height":3.6,"desc":"Grants 12 wood at dawn. One delivery per design. Earn at Bramblewick rank 4."},
+	"RoadMarket":{"name":"Road market","station":"hamlet_market","slot":"fill","shape":"station","gift":7,"favor":2,"goods":"gold","yield_count":10,"cost":{"wood":22,"iron":6},"hp":440.0,"mat":"stone","scale":0.74,"radius":1.0,"height":1.6,"desc":"Grants 10 gold at dawn. One delivery per design. Earn at Coppercross rank 2."},
+	"ClockTower":{"name":"Clock tower","station":"hamlet_cross_clock","slot":"fill","shape":"station","gift":7,"favor":4,"goods":"iron","yield_count":6,"cost":{"wood":16,"stone":28,"iron":12},"hp":440.0,"mat":"stone","scale":0.425,"radius":0.94,"height":3.55,"desc":"Grants 6 iron at dawn. One delivery per design. Earn at Coppercross rank 4."},
+	"StarLantern":{"name":"Star lantern","station":"hamlet_lamp","slot":"fill","shape":"station","gift":8,"favor":2,"goods":"crystal","yield_count":4,"cost":{"stone":12,"crystal":8},"hp":440.0,"mat":"stone","scale":0.8,"radius":0.23,"height":2.45,"desc":"Grants 4 crystal at dawn. One delivery per design. Earn at Starfall rank 2."},
+	"StarOrrery":{"name":"Orrery","station":"hamlet_fall_lens","slot":"fill","shape":"station","gift":8,"favor":4,"goods":"aether","yield_count":4,"cost":{"stone":30,"crystal":8,"aether":8},"hp":440.0,"mat":"stone","scale":0.42,"radius":0.92,"height":3.5,"desc":"Grants 4 aether at dawn. One delivery per design. Earn at Starfall rank 4."},
 	"FieldChest":{"name":"Trail depot","station":"stockpile","slot":"fill","shape":"station","tier":1,"cost":{"wood":10,"stone":4},"hp":410.0,"mat":"stone","desc":"Unload your pack into crew storage anywhere. Press E beside the depot."},
 	"TradeStall":{"name":"Trading counter","station":"ledger","slot":"fill","shape":"station","tier":2,"cost":{"wood":32,"stone":24,"crystal":6},"hp":410.0,"mat":"stone","desc":"Open a real market with E. Add a roof above it for a 10% discount."},
 	"ForestryDesk":{"name":"Forester","station":"timber","slot":"fill","shape":"station","tier":2,"cost":{"wood":36,"stone":20,"crystal":5},"hp":410.0,"mat":"stone","desc":"Gathers nearby wood by day. Add a roof to double output. Four staffed workplaces per crew."},
@@ -64,6 +70,7 @@ const TABS:=[
 	{"name":"STONE","items":["StoneWall","StoneSlit","StoneArch","StoneGate","Battlement","StoneGable"]},
 	{"name":"ROOFS","items":["ThatchSlope","ThatchRidge","ThatchPeak","ThatchCap","SlateSlope","SlateRidge","SlatePeak","SlateSpire"]},
 	{"name":"GUILD","items":["FieldChest","TradeStall","ForestryDesk","QuarryDesk","RuneDesk","ResinRelic","SporeRelic","CinderRelic","FrostRelic","BloomRelic"]},
+	{"name":"TOWN","items":["SpringWell","HarvestMill","RoadMarket","ClockTower","StarLantern","StarOrrery"]},
 ]
 const GABLE_HEIGHT:={"tri":1.5,"half":3.0,"pent":4.5,"rect":3.0}
 
@@ -224,6 +231,8 @@ func reason(kind:String,k:int,t:int)->String:
 	if world.hearth_level<int(spec.get("tier",1)):return "%s needs Hearth tier %d. Upgrade the hearth with U."%[spec.name,spec.tier]
 	if spec.get("station","") in GameData.RARE and not world.expedition.realms.marks.has(spec.station):
 		return "Bind the wonder in %s first"%world.expedition.biome(world.expedition.rare_rank(spec.station)+3).name.capitalize()
+	if spec.has("gift") and world.roads.level(spec.gift)<spec.favor:
+		return "%s   /   Reach %s rank %d"%[spec.name,world.roads.NAMES[spec.gift-6],spec.favor]
 	if pieces.size()>=LIMIT:return "The fort has reached its limit of %d pieces"%LIMIT
 	var pos:=place(k)
 	if Vector2(pos.x,pos.z).length()>world.build_radius():return "Build within %dm of the hearth (upgrade the hearth to expand)"%world.build_radius()
@@ -309,7 +318,6 @@ func request_place(id:int,data:Dictionary)->void:
 	world.broadcast("recv_piece",[k,kind,t,float(KINDS[kind].hp),true])
 	plans.remember(id,[{"k":k}])
 	world.broadcast("recv_fx",[place(k)+Vector3.UP*.8,Color("#dcc296"),"","construction"])
-	FortStats.award(world,id,1)
 
 func request_remove(id:int,k:int)->void:
 	if not pieces.has(k) or not world._allow(id,"piece_remove",.25):return
@@ -677,11 +685,21 @@ func tick(delta:float)->void:
 	for k in doors:
 		var d:Dictionary=pieces[k];var pos:Vector3=d.node.position;var wanted:=0.0
 		for p in world.players.values():
-			if p.health>0 and absf(p.position.y-pos.y-1.0)<2.6 and Vector2(p.position.x-pos.x,p.position.z-pos.z).length()<3.3:wanted=1.0;break
+			if p.health<=0 or absf(p.position.y-pos.y-1.)>=2.6:continue
+			var offset:=Vector2(p.position.x-pos.x,p.position.z-pos.z)
+			# Open one swing ahead of a sprinting rider. An idle player still
+			# has to walk to the door, and the leaf swings away from them.
+			if offset.length_squared()>3.3*3.3:
+				var approach:=offset+Vector2(p.velocity.x,p.velocity.z)*.25
+				if approach.length_squared()>2.15*2.15:continue
+			if float(d.get("open",0.))<=0.:
+				d.swing=1. if d.node.basis.z.dot(p.position-pos)>=0. else -1.
+			wanted=1.
+			break
 		var amount:float=move_toward(float(d.get("open",0.0)),wanted,delta*3.2);d.open=amount
 		if not d.has("leaf") or not is_instance_valid(d.leaf):d.leaf=d.node.find_child("Door",true,false)
-		if d.leaf:(d.leaf as Node3D).rotation.y=-amount*1.85
-		var shut:bool=amount<.45
+		if d.leaf:(d.leaf as Node3D).rotation.y=float(d.get("swing",-1.))*amount*1.85
+		var shut:bool=amount<.73
 		if bool(d.get("shut",true))!=shut:
 			d.shut=shut
 			var body:Node=d.node.get_node_or_null("DoorBody")

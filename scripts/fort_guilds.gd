@@ -13,6 +13,27 @@ static func make(kind:String,t:int,solid:bool)->Node3D:
 	var model:=FortArt.asset(REALMS.asset(key,"wonder") if relic else "kiln_"+key)
 	if not model:model=FortArt.asset("kiln_pier")
 	model.name="Art";root.add_child(model)
+	if spec.has("gift"):
+		model.scale=Vector3.ONE*float(spec.scale)
+		if solid:
+			if kind=="RoadMarket":
+				FortArt.box_collider(root,Vector3(2.8,1.55,1.26),Vector3.UP*.775)
+			else:
+				var hull:=CylinderShape3D.new()
+				hull.radius=spec.radius;hull.height=spec.height
+				Visuals.add_static_collision(root,hull,Vector3.UP*hull.height*.5)
+			if DisplayServer.get_name()!="headless":
+				for part in model.find_children("*","Node3D",true,false):
+					if part.name in ["Sails","Hours","Minutes","Meridian","Equator"]:
+						var axis:="rotation:y" if part.name in ["Meridian","Equator"] else "rotation:z"
+						var period:float={"Sails":8.,"Hours":144.,"Minutes":12.,"Meridian":9.,"Equator":17.}[part.name]
+						part.create_tween().set_loops().tween_property(part,axis,-TAU,period).as_relative()
+				if kind=="StarLantern":
+					var glow:=OmniLight3D.new()
+					glow.light_color=Color("#ffb756");glow.light_energy=1.8;glow.omni_range=5.
+					glow.distance_fade_enabled=true;glow.distance_fade_begin=24.;glow.distance_fade_length=6.
+					glow.position.y=2.;root.add_child(glow)
+		return root
 	if relic:
 		model.scale=Vector3.ONE*.195
 		if solid:
@@ -47,7 +68,7 @@ static func nearest(w:FortWorld,point:Vector3,kind:="")->int:
 	for k in w.pieces.stations:
 		var piece:Dictionary=w.pieces.pieces[k]
 		if kind!="" and kind!=piece.kind:continue
-		if FortPieces.KINDS[piece.kind].station in GameData.RARE:continue
+		if FortPieces.KINDS[piece.kind].station in GameData.RARE or FortPieces.KINDS[piece.kind].has("gift"):continue
 		var d:=point.distance_squared_to(FortPieces.place(k))
 		if d<distance:distance=d;best=k
 	return best

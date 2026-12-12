@@ -91,7 +91,6 @@ static func populate(world:Node3D)->void:
 		var p:=Vector3(rng.randf_range(-68,68),0,rng.randf_range(-68,68))
 		if not clear_for_scenery(world,p,1.3):continue
 		var rock:=place(root,"moss_rock",p,rng.randf_range(0,TAU),rng.randf_range(0.65,1.15))
-		FortArt.box_collider(rock,Vector3(1.35,0.82,1.0),Vector3(0,0.4,0))
 		world.scenery_keepouts.append({"pos":rock.position,"radius":1.25,"clearable":true,"node":rock})
 	# Broken ridgelines beyond the playable boundary replace the identical hills.
 	for i in 14:
@@ -109,19 +108,13 @@ static func populate(world:Node3D)->void:
 	# Camp dressing fits inside the walls and stays out of the four gateway lanes.
 	var tent:=place(root,"camp_tent",Vector3(-4.6,FortCastle.BASE,4.3),-0.35,0.88)
 	tent.add_to_group("starter_dressing")
-	FortArt.box_collider(tent,Vector3(1.9,1.45,1.8),Vector3(0,0.7,0))
 	var barrel:=place(root,"barrel",Vector3(5.7,FortCastle.BASE,-4.0),0,0.85)
 	barrel.add_to_group("starter_dressing")
-	FortArt.box_collider(barrel,Vector3(0.8,0.95,0.8),Vector3(0,0.48,0))
 	place(root,"supply_crate",Vector3(4.7,FortCastle.BASE,-4.7),0.12,0.72).add_to_group("starter_dressing")
 
 static func place(parent:Node3D,key:String,pos:Vector3,yaw:=0.0,scale_factor:=1.0)->Node3D:
-	var model:=FortArt.asset(key)
+	var model:=FortArt.asset("kiln_tent" if key=="camp_tent" else key)
 	parent.add_child(model)
-	# Preserve the original solid hull and camp footprint.
-	if key=="camp_tent":
-		for part in model.find_children("*","MeshInstance3D",true,false):part.hide()
-		model.add_child(FortArt.asset("kiln_tent"))
 	model.position=pos
 	model.rotation.y=yaw
 	model.scale*=scale_factor
@@ -139,8 +132,7 @@ static func make_landmarks(parent:Node3D,world:FortWorld)->void:
 		parent.add_child(site)
 		FortGround.ground(site)
 		world.scenery_keepouts.append({"pos":pos,"radius":10.0,"node":site,"clearable":true})
-		var marker:=place(site,"waystone",Vector3(-3.5,0,0))
-		FortArt.box_collider(marker,Vector3(0.8,1.8,0.8),Vector3(0,0.9,0))
+		place(site,"waystone",Vector3(-3.5,0,0))
 		var label:=Visuals.label_3d(landmark.name.to_upper(),landmark.color,2.35)
 		label.position.x=-3.5
 		label.pixel_size=0.006
@@ -148,13 +140,10 @@ static func make_landmarks(parent:Node3D,world:FortWorld)->void:
 		if i==0:
 			place(site,"supply_crate",Vector3(3.5,0,2.5),0.3,0.8)
 		elif i==1:
-			var cart:=place(site,"quarry_cart",Vector3(3.5,0,2.3),-0.45)
-			FortArt.box_collider(cart,Vector3(1.45,1.2,1.65),Vector3(0,0.7,0))
-			var rockface:=place(site,"cliff_chunk",Vector3(0,0,-8),0,1.1)
-			FortArt.box_collider(rockface,Vector3(6.6,2.4,2.2),Vector3(0,1.1,0))
+			place(site,"quarry_cart",Vector3(3.5,0,2.3),-0.45)
+			place(site,"cliff_chunk",Vector3(0,0,-8),0,1.1)
 		else:
-			var arch:=place(site,"ruin_arch",Vector3(0,0,-2.0))
-			for side in [-1,1]:FortArt.box_collider(arch,Vector3(1,2.9,1),Vector3(side*1.42,1.45,0))
+			place(site,"ruin_arch",Vector3(0,0,-2.0))
 			var lamp:=OmniLight3D.new()
 			lamp.light_color=Color("#76cabd");lamp.light_energy=0.55;lamp.omni_range=9;lamp.position=Vector3(0,2.0,-2)
 			site.add_child(lamp)

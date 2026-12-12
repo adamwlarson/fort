@@ -11,6 +11,11 @@ var max_health := 100.0
 var carrying := {"wood":0, "stone":0, "crystal":0}
 var carry_limit := 18
 var travel_mode := 0
+var body_shape:CollisionShape3D
+var horse_shape:CollisionShape3D
+var horse_heading:=0.
+var step_camera_offset:=0.
+var step_contact:=KinematicCollision3D.new()
 var ability_cooldown := 0.0
 var attack_cooldown := 0.0
 var attack_buffer:=0.0
@@ -85,6 +90,8 @@ var level:=1
 var stat_points:=0
 var stats:Dictionary={}
 var stats_revision:=0
+var rune:=""
+var legacy_claims:=0
 
 func weapon_power(kind:String)->float:
 	return (1.0+(int(weapon_levels.get(kind,1))-1)*.25)*FortStats.damage_multiplier(self)*(1.25 if FortCooking.has(self,"fiery") else 1.0)
@@ -124,13 +131,14 @@ func _ready() -> void:
 	collision_mask = 1
 	floor_snap_length = 0.35
 	floor_max_angle = deg_to_rad(48)
-	var col := CollisionShape3D.new()
-	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.32
-	capsule.height = 1.5
-	col.shape = capsule
-	col.position.y = 0.77
-	add_child(col)
+	body_shape=CollisionShape3D.new()
+	body_shape.shape=FortRecovery.capsule(.32,1.5)
+	body_shape.position.y=.77
+	add_child(body_shape)
+	horse_shape=CollisionShape3D.new()
+	horse_shape.shape=FortRecovery.capsule(FortRecovery.COB_RADIUS,FortRecovery.COB_LENGTH)
+	horse_shape.disabled=true
+	add_child(horse_shape)
 	visual_root = Node3D.new()
 	add_child(visual_root)
 	var dwarf:Node3D=FortArt.dwarf(class_id)
@@ -187,6 +195,9 @@ func shot_direction()->Vector3:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_local_player() or world.ended: return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_N:
+		world.hud.journal.toggle()
+		get_viewport().set_input_as_handled();return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_TAB:
 		# In build mode Tab walks the build categories; otherwise it opens the character sheet.
 		if world.local_build_mode and not world.menu_open:world.select_tab(world.build_tab+(-1 if event.shift_pressed else 1))
@@ -324,10 +335,14 @@ func _physics_process(delta: float) -> void:
 		position = position.lerp(target_position, 1.0 - exp(-18.0 * delta))
 		_footsteps(position.y<=world.castle.floor_at(position)+.25 if world and world.castle else true,velocity.y)
 		visual_root.rotation.y = lerp_angle(visual_root.rotation.y, target_yaw, 1.0 - exp(-18.0 * delta))
+		if travel_mode==1:horse_shape.transform=FortRecovery.horse_pose(visual_root.rotation.y)
 		return
 	camera_pivot.rotation = Vector3(look_pitch, look_yaw, 0)
 	var riding:=travel_mode==1 and health>0
-	camera_pivot.position.y=lerpf(camera_pivot.position.y,1.84 if riding else 1.3,1.-exp(-8.*delta))
+	# Keep the camera continuous when the feet step onto a threshold.
+	var previous_lag:=step_camera_offset
+	step_camera_offset=move_toward(step_camera_offset,0.,delta*2.4)
+	camera_pivot.position.y=lerpf(camera_pivot.position.y+previous_lag,1.84 if riding else 1.3,1.-exp(-8.*delta))-step_camera_offset
 	var ride_fov:=3.5*smoothstep(6.,15.,Vector2(velocity.x,velocity.z).length()) if riding else 0.
 	camera.fov=lerpf(camera.fov,56.0 if aiming() else 62.0+ride_fov,1-exp(-8*delta))
 	camera.h_offset=lerpf(camera.h_offset,.85 if GameData.ranged(weapon) or mounted_ballista>=0 else 0.0,1-exp(-8*delta))
@@ -378,7 +393,14 @@ func _physics_process(delta: float) -> void:
 	else:
 		var before:=position
 		FortRecovery.step_up(self,Vector3(velocity.x,0,velocity.z)*delta)
+		var stepped:=position.y>before.y+.02
+		var grounded:=is_on_floor()
 		move_and_slide()
+		var lift:=position.y-before.y
+		if (stepped and lift>0.) or (grounded and is_on_floor() and lift<-.14 and get_floor_normal().y>.98):
+			var lag:=clampf(step_camera_offset+lift,-.34,.34)
+			camera_pivot.position.y-=lag-step_camera_offset
+			step_camera_offset=lag
 		_footsteps(is_on_floor(),velocity.y)
 		# A dwarf who slips just under the land is set back on it. Deeper falls use the checked recovery below.
 		var land:=FortGround.height(position.x,position.z)
@@ -402,6 +424,13 @@ func _physics_process(delta: float) -> void:
 	if aiming():visual_root.rotation.y=lerp_angle(visual_root.rotation.y,atan2(forward.x,forward.z),1-exp(-18*delta))
 	elif direction.length_squared() > 0.01 and action_time <= 0:
 		visual_root.rotation.y = lerp_angle(visual_root.rotation.y, atan2(direction.x, direction.z), 1.0 - exp(-16.0 * delta))
+	if riding and absf(angle_difference(horse_heading,visual_root.rotation.y))>.0001:
+		# Prevent a stationary turn from swinging the horse through a gatepost.
+		if FortRecovery.horse_blocked(self,position,visual_root.rotation.y,true):
+			visual_root.rotation.y=horse_heading
+		else:
+			horse_heading=visual_root.rotation.y
+			horse_shape.transform=FortRecovery.horse_pose(horse_heading)
 	send_timer -= delta
 	if send_timer <= 0:
 		send_timer = 0.05
@@ -563,6 +592,11 @@ func _update_equipment_visibility()->void:
 func set_travel_mode(mode: int) -> void:
 	if travel_mode == mode: return
 	travel_mode = mode
+	horse_heading=visual_root.rotation.y
+	horse_shape.transform=FortRecovery.horse_pose(horse_heading)
+	horse_shape.disabled=mode!=1
+	body_shape.position.y=FortRecovery.SADDLE_Y if mode==1 else .77
+	body_shape.shape=FortRecovery.capsule(FortRecovery.RIDER_RADIUS,FortRecovery.RIDER_HEIGHT) if mode==1 else FortRecovery.capsule(.32,1.5)
 	if is_instance_valid(mount_visual):
 		mount_visual.get_parent().remove_child(mount_visual)
 		mount_visual.queue_free()

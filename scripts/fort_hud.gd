@@ -1,6 +1,7 @@
 class_name FortHUD
 extends CanvasLayer
 
+var journal:=preload("res://scripts/fort_journal.gd").new()
 var world: Node3D
 var top:PanelContainer
 var lower:PanelContainer
@@ -208,6 +209,7 @@ func _ready() -> void:
 	build.add_theme_stylebox_override("normal",FortInterface.banner())
 	build.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	build.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	journal.world=world;add_child(journal)
 
 func icon(parent: Control, kind: String, pos: Vector2, extent := 48.0) -> void:
 	var glyph := FortIcon.new()

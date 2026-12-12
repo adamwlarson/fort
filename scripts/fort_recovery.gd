@@ -1,10 +1,42 @@
 class_name FortRecovery
 extends RefCounted
 
+# The cob’s body turns with the animation, independently of the camera.
+# The horizontal chest stays high enough for the steeper ramps.
+const RIDER_RADIUS:=.46
+const RIDER_HEIGHT:=2.4
+const SADDLE_Y:=RIDER_HEIGHT*.5+.02
+const COB_RADIUS:=.385
+const COB_LENGTH:=2.22
+
+static func horse_pose(yaw:float)->Transform3D:
+	var heading:=Basis(Vector3.UP,yaw)
+	return Transform3D(heading*Basis(Vector3.RIGHT,PI*.5),heading*Vector3(0,1.29,.055))
+
+static func horse_blocked(p:FortPlayer,at:Vector3,yaw:float,turn_only:=false,inset:=0.,mask:=1)->bool:
+	var space:=p.get_world_3d().direct_space_state
+	var query:=PhysicsShapeQueryParameters3D.new()
+	query.exclude=[p.get_rid()]
+	query.collision_mask=mask
+	query.shape=p.horse_shape.shape if inset==0. else capsule(COB_RADIUS-inset,COB_LENGTH-2.*inset)
+	var pose:=horse_pose(yaw)
+	pose.origin+=at
+	query.transform=pose
+	if not space.intersect_shape(query,1).is_empty():return true
+	if turn_only:return false
+	# The wider base touches a slope slightly higher than the walking capsule.
+	# Keep the rider's head test fixed while allowing that rise at the feet.
+	var rise:=.07 if p.travel_mode!=1 else 0.
+	query.shape=capsule(RIDER_RADIUS-inset,RIDER_HEIGHT-2.*inset-rise)
+	query.transform=Transform3D(Basis.IDENTITY,at+Vector3.UP*(SADDLE_Y+rise*.5))
+	return not space.intersect_shape(query,1).is_empty()
+
 static func capsule(radius:float,height:float)->CapsuleShape3D:
 	var shape:=CapsuleShape3D.new();shape.radius=radius;shape.height=height;return shape
 
 static func occupied(w:FortWorld,p:FortPlayer,pos:Vector3,tight:=false)->bool:
+	if p.travel_mode==1:
+		return horse_blocked(p,pos,p.visual_root.rotation.y,false,.055 if tight else 0.,1 if tight else 7)
 	var query:=PhysicsShapeQueryParameters3D.new()
 	query.shape=capsule(.27 if tight else .36,1.35 if tight else 1.5)
 	query.transform=Transform3D(Basis.IDENTITY,pos+Vector3.UP*.77)
@@ -19,7 +51,11 @@ static func landing(w:FortWorld,p:FortPlayer,anchor:Vector3)->Vector3:
 	var result:Vector3=hit.position+Vector3.UP*.06
 	if occupied(w,p,result):return Vector3.INF
 	# Reject tiny posts, cliff edges and narrow ledges that cannot support a dwarf.
-	for offset in [Vector3(.27,0,0),Vector3(-.27,0,0),Vector3(0,0,.27),Vector3(0,0,-.27)]:
+	var offsets:=[Vector3(.27,0,0),Vector3(-.27,0,0),Vector3(0,0,.27),Vector3(0,0,-.27)]
+	if p.travel_mode==1:
+		for end in [-.7,.7]:
+			offsets.append(p.visual_root.basis.z*float(end))
+	for offset in offsets:
 		var probe:=space.intersect_ray(PhysicsRayQueryParameters3D.create(result+offset+Vector3.UP*.2,result+offset-Vector3.UP*.45,1))
 		if probe.is_empty() or probe.normal.dot(Vector3.UP)<cos(p.floor_max_angle):return Vector3.INF
 	return result
@@ -57,16 +93,26 @@ static func request(w:FortWorld,id:int,automatic:=false,fallen:=false)->void:
 	w.personal(id,"Moved to clear ground. Your health, equipment and pack are unchanged.")
 
 static func step_up(p:CharacterBody3D,motion:Vector3)->void:
-	# Short, swept steps clear low rock lips/crates without passing through walls.
+	# A capsule moving only a few centimetres this tick still needs to see
+	# beyond the rounded toe to identify a real, walkable tread.
 	if not FortGround.standing(p) or p.velocity.y>0 or motion.length_squared()<.00001:return
-	if not p.test_move(p.global_transform,motion):return
 	var raised:=p.global_transform
-	if p.test_move(raised,Vector3.UP*.3):return
-	raised.origin.y+=.3
-	if p.test_move(raised,motion):return
-	raised.origin+=motion
+	var probe:=motion
+	var lift:=.3
+	if p is FortPlayer:
+		if not p.test_move(raised,motion,p.step_contact):return
+		# Native floor motion already handles ramps and sloping ground.
+		if p.step_contact.get_normal().y>=cos(p.floor_max_angle):return
+		var reach:=.49 if p.travel_mode==1 else .35
+		probe=motion.normalized()*maxf(reach,motion.length())
+		lift=.32
+	elif not p.test_move(raised,motion):return
+	if p.test_move(raised,Vector3.UP*lift):return
+	raised.origin.y+=lift
+	if p.test_move(raised,probe):return
+	raised.origin+=probe
 	var collision:=KinematicCollision3D.new()
-	if not p.test_move(raised,Vector3.DOWN*.34,collision):return
-	if collision.get_normal().dot(Vector3.UP)<cos(p.floor_max_angle):return
-	var height:=.3+collision.get_travel().y
-	if height>.02 and height<=.3:p.position.y+=height+.005
+	if not p.test_move(raised,Vector3.DOWN*(lift+.04),collision):return
+	if collision.get_normal().y<cos(p.floor_max_angle):return
+	var height:=lift+collision.get_travel().y
+	if height>.02 and height<=.301:p.position.y+=height+.005

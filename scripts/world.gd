@@ -31,6 +31,8 @@ var fort_max_health := 1000.0
 var hearth_level := 1
 var frontier: FortFrontier
 var raid_spawned := 0
+const Roads:=preload("res://scripts/fort_roads.gd")
+var roads:Roads
 var progression:FortProgression
 var construction:FortConstruction
 var gates:FortGates
@@ -123,6 +125,7 @@ func _ready() -> void:
 	pets=FortPets.new(self)
 	add_child(frontier)
 	progression=FortProgression.new(self)
+	roads=Roads.new(self)
 	construction=FortConstruction.new(self)
 	gates=FortGates.new(self)
 	battlements=FortBattlements.new(self)
@@ -207,7 +210,8 @@ func _build_resources() -> void:
 			resource_root.add_child(node)
 			var anim:AnimationPlayer
 			if kind=="wood":
-				var tree:Node3D=FortArt.asset(["elder_oak","pine_tree","birch_tree"][i%3])
+				var species:String=["elder_oak","pine_tree","birch_tree"][i%3]
+				var tree:Node3D=FortArt.asset(species)
 				var height:=rng.randf_range(.84,1.38)
 				var breadth:=height*(.97+.15*sin(7.74*i))
 				tree.scale=Vector3(breadth,height,breadth)
@@ -221,15 +225,7 @@ func _build_resources() -> void:
 					anim.animation_finished.connect(func(clip):
 						if clip=="Hit":anim.play("Idle",0.15))
 				if i%3!=0:_tint_tree(tree)
-				var trunk:=StaticBody3D.new()
-				trunk.name="TreeTrunk"
-				trunk.collision_layer=1
-				node.add_child(trunk)
-				var shape:=CollisionShape3D.new()
-				var cylinder:=CylinderShape3D.new()
-				cylinder.radius=0.24;cylinder.height=1.8
-				shape.shape=cylinder;shape.position.y=0.9
-				trunk.add_child(shape)
+				FortSolids.trunk(node,tree,species)
 			elif kind=="stone":
 				node.add_child(FortArt.asset(["stone_outcrop_a","stone_outcrop_b","stone_outcrop_c"][i%3]))
 				node.rotation.y=float(i)*2.399
@@ -261,6 +257,8 @@ func broadcast(method:String,args:Array=[]) -> void:
 func receive(method:String,args:Array) -> void:
 	if method=="recv_gain":readability.gain.callv(args);return
 	if method=="recv_loot":sound.play("chest",-9);readability.loot.callv(args);return
+	if method=="recv_roads":roads.receive(args[0]);return
+	if method=="recv_chime":sound.play_at("deposit",args[1],-6.,[.84,1.06,1.26][args[0]],48.);return
 	if method=="recv_bundle":pieces.plans.receive(args[0]);return
 	if method=="recv_castle":castle.receive(args[0]);return
 	if method in ["recv_piece","recv_piece_gone","recv_piece_hp","recv_drop"]:pieces.callv(method,args);return
@@ -317,7 +315,9 @@ func remove_network_player(id:int) -> void:
 
 func recv_remove_player(id:int) -> void:
 	if players.has(id):
-		if multiplayer.is_server():saved_characters[players[id].class_id]=FortSave.player_state(players[id])
+		if multiplayer.is_server():
+			pieces.plans.settle(id)
+			saved_characters[players[id].class_id]=FortSave.player_state(players[id])
 		if multiplayer.is_server():
 			for d in defenses.values():
 				if d.get("work_owner",-1)==id:d["owner_class"]=players[id].class_id
@@ -359,6 +359,7 @@ func full_state() -> Dictionary:
 	var state:=snapshot()
 	state["castle"]=castle.state()
 	state["pieces"]=pieces.state()
+	state["roads"]=roads.state()
 	var resources:Dictionary={}
 	for id in resource_nodes:resources[id]=resource_nodes[id].amount
 	state["resources"]=resources
@@ -388,6 +389,7 @@ func recv_full(state:Dictionary) -> void:
 	for id in state.resources:
 		recv_resource(int(id),int(state.resources[id]),false)
 	recv_snapshot(state)
+	if not multiplayer.is_server():roads.receive(state.get("roads",{}))
 	if not multiplayer.is_server():FortRaidcraft.Vale.sync_warnings(self,state.get("vale_warnings",[]))
 	if state.ended:recv_end(state.victory,director.summary)
 
@@ -494,6 +496,7 @@ func _process(delta:float) -> void:
 	battlements.tick(delta)
 	gates.tick(delta)
 	pieces.tick(delta)
+	roads.trails.art.animate(delta)
 	_update_resource_focus()
 	lap=_lap("scene",lap)
 	_animate_enemies(delta)
@@ -506,6 +509,7 @@ func _process(delta:float) -> void:
 	expedition.tick(delta)
 	castle.tick()
 	progression.tick()
+	roads.tick()
 	encounters.tick()
 	raiders.tick()
 	wildlife.tick()
@@ -566,6 +570,7 @@ func _advance_phase()->void:
 			if int(enemies[id].get("camp",-1))<0 and not FortEncounters.is_wild(int(enemies[id].get("camp",-1))) and enemies[id].kind!="Colossus":broadcast("recv_enemy_dead",[id])
 		broadcast("recv_phase",[false,wave,day_length()])
 		expedition.day_start()
+		roads.dawn()
 		for p in players.values():
 			if p.health>0:_set_health(p.peer_id,minf(p.max_health,p.health+35))
 		var report:=director.summary
@@ -691,6 +696,9 @@ func server_action(id:int,kind:String,data:Dictionary) -> void:
 		"travel":
 			var mode:=int(data.get("mode",0))
 			if mode>=0 and mode<workshop_level and _allow(id,"travel",0.3):
+				if mode==1 and FortRecovery.horse_blocked(p,p.position,p.visual_root.rotation.y):
+					personal(id,"Move to open ground to saddle your horse")
+					return
 				p.set_travel_mode(mode)
 		"ballista":_fire_ballista(id,data.get("direction",Vector3.FORWARD))
 		"ballista_aim":
@@ -810,6 +818,7 @@ func _interact(id:int,held:=false,gate_id:=-1,gate_revision:=-1)->void:
 	if p.position.distance_to(FortHearthGrowth.STOCKPILE)<3.2 and p.total_carried()>0:
 		_deposit(id)
 		return
+	if roads.interact(id,held):return
 	if FortPieces.Guilds.interact(self,id,held):return
 	if expedition.interact(id) or progression.interact(id) or encounters.interact(id):return
 	var castle_key:=castle.nearest(p.position)
@@ -877,6 +886,7 @@ func _gather(id:int,resource_id:int)->void:
 	if amount>0 and r.amount>amount and p.total_carried()+amount<p.carry_limit and FortCooking.has(p,"bountiful"):amount+=1
 	p.carrying[r.kind]=int(p.carrying.get(r.kind,0))+amount
 	FortStats.award(self,id,2)
+	roads.credit(r.kind,amount)
 	r.respawn=65.0
 	broadcast("recv_action",[id,"gather",r.node.position])
 	broadcast("recv_resource",[resource_id,r.amount-amount,true])
@@ -1062,7 +1072,9 @@ func cycle_build(step:int)->void:
 ## Build menu categories: the tower pages, then the building-piece sets.
 func build_tabs()->PackedStringArray:
 	var names:PackedStringArray=["TOWERS","CAMP"]
-	for tab in FortPieces.TABS:names.append(tab.name)
+	for tab in FortPieces.TABS:
+		if tab.name=="TOWN" and roads.ranks.is_empty():continue
+		names.append(tab.name)
 	return names
 
 func select_tab(tab:int)->void:
@@ -1383,6 +1395,9 @@ func _upgrade_hearth(id:int,expected_level:int)->void:
 	for kind in cost:shared[kind]-=cost[kind]
 	set_hearth_level(hearth_level+1)
 	phase_time+=30
+	if roads.trails.live() and roads.trails.current.kind==roads.trails.LIGHT and roads.trails.current.mask:
+		roads.trails.current.limit+=30.
+		roads.changed()
 	fort_health=minf(fort_max_health,fort_health+500)
 	# Full state creates newly unlocked resource nodes before applying their quantities.
 	broadcast("recv_full",[full_state()])
@@ -1697,6 +1712,7 @@ func _damage_enemy(id:int,damage:float,knockback:=Vector3.ZERO,source:="player_d
 		var boss:bool=e.kind=="Colossus"
 		if source!="buried":
 			FortStats.award_kill(self,e)
+			if not e.get("fauna",false):roads.credit("guard",1)
 			if e.get("elite","")!="":FortElites.reward(self,e)
 		if int(e.get("camp",-1))<0 and not FortEncounters.is_wild(int(e.get("camp",-1))):director.record("killed",1)
 		broadcast("recv_enemy_dead",[id])
@@ -1901,6 +1917,7 @@ func show_toast(message:String,duration:=3.0)->void:
 	toast_text=message;toast_time=duration
 
 func toggle_pause()->void:
+	if hud.journal.open:hud.journal.close_panel();return
 	if hud.sheet.visible:hud.sheet.close_panel();return
 	if hud.merchant.visible:hud.merchant.close_panel();return
 	if hud.cook.visible:hud.cook.close_panel();return
@@ -1981,6 +1998,8 @@ func objective_text()->String:
 	return "Workshop complete. Build, repair, and prepare for night. Enter when ready."
 
 func context_prompt(p:FortPlayer)->String:
+	var errand:=roads.prompt(p.position)
+	if not errand.is_empty():return errand
 	if not is_night and expedition.bell==FortExpedition.Bell.CASTING and p.position.distance_to(expedition.bell_anchor())<3.8:
 		return "H   Restore bell for early warnings    ·    J   Trade for 24 wood"
 	var work_id:=construction.nearest(p)
@@ -2008,6 +2027,7 @@ func context_prompt(p:FortPlayer)->String:
 	var chest:=progression.nearest(p.position)
 	var wild_chest:=encounters.nearest(p.position)
 	if wild_chest>=0:return "TREASURE CLAIMED BY CREW" if encounters.sites[wild_chest].phase=="claimed" else "E / Wilderness treasure — defeat guardians first (no key cost)"
+	if chest in roads.VILLAGES and roads.level(chest)>0:return "Village rescued    ·    E at the noticeboard   /   N  Journal"
 	if chest>=0:return "E   Chest / 2 shared crystal   ·   Defeat guards first" if not progression.sites[chest].opened else "CHEST CLAIMED BY CREW"
 	if _nearest_defense(p.position,"Ballista",3.0)>=0:return "E   Mount ballista   /   G upgrade   /   R repair"
 	var nearby:=_nearest_defense(p.position,"",4)

@@ -25,7 +25,7 @@ static func clean(value:Variant)->Variant:
 	return value
 static func player_state(p:FortPlayer)->Dictionary:
 	var data:Dictionary={"class":p.class_id,"name":p.display_name,"position":p.position,"yaw":p.visual_root.rotation.y}
-	for k in ["health","carrying","travel_mode","ability_cooldown","attack_cooldown","rally_time","down_time","look_yaw","look_pitch","fuel","weapon","owned_weapons","loadout_revision","backpack_level","relics","armor","progression_revision","weapon_levels","weapon_revision","xp","level","stat_points","stats","stats_revision"]:data[k]=clean(p.get(k))
+	for k in ["health","carrying","travel_mode","ability_cooldown","attack_cooldown","rally_time","down_time","look_yaw","look_pitch","fuel","weapon","owned_weapons","loadout_revision","backpack_level","relics","armor","progression_revision","weapon_levels","weapon_revision","xp","level","stat_points","stats","stats_revision","rune","legacy_claims"]:data[k]=clean(p.get(k))
 	return data
 static func capture(w:FortWorld)->Dictionary:
 	var data:Dictionary={"schema":FORMAT,"saved_at":Time.get_datetime_string_from_system(),"build":GameData.VERSION,"world":w.full_state(),"clock":w.clock,"characters":w.saved_characters.duplicate(true),"enemies":{},"defenses":{},"resources":{},"pet_runtime":{},"director":{}}
@@ -64,6 +64,9 @@ static func validate(data:Variant)->String:
 	if s.ended or float(s.fort)<=0:return "This expedition has already ended"
 	if not s.castle.get("rooms") is Dictionary or not s.castle.rooms.has("0:0:0") or s.castle.rooms.size()>128:return "Invalid castle layout"
 	if not s.castle.has_all(["revision","research"]) or not s.expedition.has_all(["seed","event","revision","time","claimed","boss_night","bosses_defeated"]):return "Incomplete castle / world seed"
+	if not FortWorld.Roads.valid(s.get("roads",{})):return "Invalid village or roadside quest"
+	for id in s.get("roads",{}).get("rank",{}):
+		if int(id)-5>int(s.hearth_level):return "Village beyond the frontier"
 	var wonders:Variant=s.expedition.get("wonders",[])
 	if not wonders is Array or wonders.size()>5:return "Invalid wonder designs"
 	for mark in wonders:
@@ -207,6 +210,7 @@ static func restore(w:FortWorld,data:Dictionary)->void:
 		d.occupant=-1;d.work_owner=1;w.construction.visual(d);w.progression.defense_visual(d);FortBattlements.pose(d)
 	w.castle.receive(s.castle);w.castle.rebuild();w.castle.next_tick=data.castle_tick
 	w.pieces.receive(s.get("pieces",{}))
+	w.roads.receive(s.get("roads",{}),true)
 	for id in data.enemies:
 		var saved:Dictionary=data.enemies[id];var elite_speed:=0.0
 		w.recv_enemy(id,saved.kind,saved.position,saved.max_hp,saved.camp,str(saved.get("elite","")))
@@ -236,7 +240,7 @@ static func restore(w:FortWorld,data:Dictionary)->void:
 static func restore_player(w:FortWorld,p:FortPlayer)->void:
 	if not w.saved_characters.has(p.class_id):return
 	var saved:Dictionary=w.saved_characters[p.class_id]
-	FortStats.apply(p,{"xp":saved.get("xp",0),"level":saved.get("level",1),"points":saved.get("stat_points",0),"stats":saved.get("stats",{}),"stats_revision":maxi(1,int(saved.get("stats_revision",1)))})
+	FortStats.apply(p,{"rune":saved.get("rune",""),"legacy_claims":saved.get("legacy_claims",0),"xp":saved.get("xp",0),"level":saved.get("level",1),"points":saved.get("stat_points",0),"stats":saved.get("stats",{}),"stats_revision":maxi(1,int(saved.get("stats_revision",1)))})
 	p.apply_progression(saved.backpack_level,PackedStringArray(saved.relics),saved.armor,saved.progression_revision)
 	w.recv_loadout(p.peer_id,PackedStringArray(saved.owned_weapons),saved.weapon,saved.loadout_revision)
 	p.apply_weapon_levels(saved.weapon_levels,saved.weapon_revision)

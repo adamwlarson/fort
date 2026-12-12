@@ -14,7 +14,7 @@ func run()->void:
 	var light:=DirectionalLight3D.new();light.rotation_degrees=Vector3(-42,-21,0);light.light_energy=1.14;vp.add_child(light)
 	var camera:=Camera3D.new();camera.projection=Camera3D.PROJECTION_ORTHOGONAL
 	camera.keep_aspect=Camera3D.KEEP_HEIGHT;vp.add_child(camera);camera.current=true
-	var atlas:=Image.create(8*144,6*120,false,Image.FORMAT_RGBA8)
+	var atlas:=Image.create(8*144,7*120,false,Image.FORMAT_RGBA8)
 	var designs:Array=[]
 	for i in 8:designs.append(b.plans.recipe(i,P.key(P.DECK,0,0,0),0))
 	for tab in P.TABS:

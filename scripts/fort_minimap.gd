@@ -240,6 +240,23 @@ func _draw()->void:
 		draw_rect(rect,Color("#293c3b"));draw_rect(rect,Color("#40534b"),false,1)
 	for patch in resources:draw_circle(patch.pos,2.6,GameData.resource_color(patch.kind).darkened(.15))
 	for pos in sites:diamond(pos,FortInterface.GOLD)
+	for id in world.roads.VILLAGES:
+		if not world.progression.sites.has(id):continue
+		var local:=point(world.roads.village_pos(id))
+		if not inside(local,9):continue
+		var ink:=FortInterface.JADE if world.roads.level(id)>0 else FortInterface.GOLD
+		draw_circle(local,6.5,FortInterface.INK)
+		draw_rect(Rect2(local+Vector2(-3,-1),Vector2(6,5)),ink)
+		draw_polyline(PackedVector2Array([local+Vector2(-5,0),local+Vector2(0,-5),local+Vector2(5,0)]),ink,1.8,true)
+	if world.roads.trails.live():
+		var trail:=point(world.roads.trails.target(p.position))
+		if inside(trail,8):diamond(trail,Color("#ff9964"),5.)
+	var goal:Vector3=world.hud.journal.goal
+	if goal.is_finite() and not world.is_night:
+		var pin:=point(goal).limit_length(RADIUS-8.)
+		if pin.length()>11.:
+			draw_arc(pin,6.,0,TAU,18,FortInterface.GOLD,1.75,true)
+			draw_arc(pin,8.,0,TAU,18,FortInterface.INK,1.,true)
 	if not world.is_night and world.expedition.bell in [FortExpedition.Bell.BROKEN,FortExpedition.Bell.CASTING]:
 		var destination:=world.expedition.bell_anchor()
 		if world.expedition.bell==FortExpedition.Bell.BROKEN and world.encounters.sites.has(101):

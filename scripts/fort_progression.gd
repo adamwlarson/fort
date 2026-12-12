@@ -25,13 +25,12 @@ func unlock_zones(level:int)->void:
 		var spec:Dictionary=SITES[i]
 		if spec.tier>level or sites.has(i):continue
 		var node:=Node3D.new();node.name="TreasureSite%d"%i;node.position=spec.pos;world.add_child(node);FortGround.ground(node)
-		var chest:=FortArt.asset("treasure_chest");node.add_child(chest)
-		FortArt.box_collider(node,Vector3(1.3,.8,.8),Vector3(0,.4,0))
+		var chest:=FortVillages.coffer() if spec.get("village",false) else FortArt.asset("treasure_chest")
+		node.add_child(chest)
 		if spec.get("village",false):FortVillages.build(node,int(spec.tier))
 		elif spec.guards:
 			for side in [-1,1]:
-				var tent:=FortLandscape.place(node,"camp_tent",Vector3(side*4,0,3),side*.3,1.2)
-				FortArt.box_collider(tent,Vector3(2,1.4,2),Vector3(0,.7,0))
+				FortLandscape.place(node,"camp_tent",Vector3(side*4,0,3),side*.3,1.2)
 			FortLandscape.place(node,"supply_crate",Vector3(-3,0,-2),0,0.85)
 			FortLandscape.place(node,"ruin_arch",Vector3(0,0,5),0,0.8)
 		else:
@@ -53,7 +52,7 @@ func tick()->void:
 				enemy.slow=3.5;world._damage_enemy(enemy_id,shell.damage,Vector3.ZERO,"tower_damage")
 	for id in sites:
 		var site:Dictionary=sites[id]
-		if site.get("razed",false):continue
+		if site.get("razed",false) or world.roads.level(id)>0:continue
 		if site.opened or (site.active and not guarded(id)):
 			if int(site.get("return_wave",-1))<0:site.return_wave=world.wave+2
 			var distant:=true
@@ -101,6 +100,7 @@ func interact(player_id:int)->bool:
 	if int(world.shared.get("crystal",0))<2:world.personal(player_id,"The lock needs 2 crystals from the shared stockpile.");return true
 	world.shared.crystal-=2
 	site.opened=true;site.return_wave=world.wave+2
+	if SITES[id].get("village",false):world.roads.rescue(id)
 	var reward:String=SITES[id].reward
 	var received:Dictionary={};var new_items:Array=[]
 	if reward=="Supplies":
@@ -117,7 +117,9 @@ func interact(player_id:int)->bool:
 			world.shared.wood+=12;world.shared.stone+=12;received={"wood":12,"stone":12}
 		for dwarf in world.players.values():grant_loot(dwarf)
 	world.broadcast("recv_full",[world.full_state()])
-	world.broadcast("recv_notice",["%s unlocked %s for the WHOLE CREW!"%[p.display_name,reward]])
+	if SITES[id].get("village",false):
+		world.broadcast("recv_notice",[SITES[id].name+" rescued    ·    Find the noticeboard or press N"])
+	else:world.broadcast("recv_notice",["%s unlocked %s for the WHOLE CREW!"%[p.display_name,reward]])
 	world.broadcast("recv_fx",[SITES[id].pos+Vector3.UP,Color("#d0a2f0"),reward,"ability"])
 	world.broadcast("recv_loot",[SITES[id].name,received,new_items,{"crystal":2}])
 	return true
@@ -146,6 +148,7 @@ func state()->Dictionary:
 func receive(state:Dictionary)->void:
 	if state.is_empty():return
 	for id in sites:
+		if world.roads.level(id)>0:continue
 		sites[id].active=id in state.get("active",[]);sites[id].opened=id in state.get("opened",[])
 		sites[id].return_wave=state.get("returns",{}).get(id,-1)
 		var lid:Node3D=sites[id].chest.find_child("Lid*",true,false)
@@ -160,7 +163,7 @@ func receive(state:Dictionary)->void:
 		sites[id].opened=true
 		var lid:Node3D=sites[id].chest.find_child("Lid*",true,false)
 		if lid:lid.rotation.x=-1.2
-		sites[id].label.text="CLAIMED / "+SITES[id].name
+		sites[id].label.text=("ALLIED / " if world.roads.level(id)>0 else "CLAIMED / ")+SITES[id].name
 
 func craft_pack(id:int,expected:int)->void:
 	var p:FortPlayer=world.players[id]

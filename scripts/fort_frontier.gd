@@ -74,9 +74,7 @@ func _build_ring(level:int)->void:
 			anim.animation_finished.connect(func(clip):
 				if clip=="Hit":anim.play("Idle",0.1))
 		if kind=="wood":
-			var trunk:=StaticBody3D.new();trunk.name="TreeTrunk";node.add_child(trunk)
-			var shape:=CollisionShape3D.new();var cylinder:=CylinderShape3D.new();cylinder.radius=0.24;cylinder.height=1.8
-			shape.shape=cylinder;shape.position.y=0.9;trunk.add_child(shape)
+			FortSolids.trunk(node,model,"pine_tree")
 		world.resource_nodes[id]={"kind":kind,"amount":6 if kind in ["crystal","aether"] else 12,"node":node,"animation":anim,"respawn":0.0}
 		if i%4==0 and not FortTerrain.reserved(pos,world.expedition.seed_value,5):
 			FortLandscape.place(grove,"moss_rock",pos+Vector3(3,0,2),angle,0.8)

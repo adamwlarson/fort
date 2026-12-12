@@ -33,9 +33,7 @@ static func add_tree(world:FortWorld,id:int,species:String,pose:Transform3D)->vo
 			part.visibility_range_end=296.
 			part.visibility_range_end_margin=16.
 	# Colliders use world scale; chopping removes this one tree, never the whole grove.
-	var trunk:=StaticBody3D.new();trunk.name="TreeTrunk";node.add_child(trunk)
-	var shape:=CollisionShape3D.new();var cylinder:=CylinderShape3D.new()
-	cylinder.radius=.36*pose.basis.get_scale().x;cylinder.height=2.2;shape.shape=cylinder;shape.position.y=1.1;trunk.add_child(shape)
+	FortSolids.trunk(node,model,spec.asset)
 	var anim:=FortPlayer.find_animation(model)
 	if anim and anim.has_animation("Idle"):
 		anim.get_animation("Idle").loop_mode=Animation.LOOP_LINEAR;anim.play("Idle")

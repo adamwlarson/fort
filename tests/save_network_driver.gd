@@ -15,6 +15,9 @@ func run()->void:
 	var main:Node=load("res://scenes/main.tscn").instantiate();root.add_child(main);main.port_edit.value=24697
 	var server:bool="--server" in OS.get_cmdline_user_args()
 	if server:
+		# Peers must join the restored world, never the throwaway fixture.
+		# Keep its port separate even on slow hosts building all the scenery.
+		main.port_edit.value=24780
 		main._host();main._start_match();var w:FortWorld=main.world;w.set_process(false)
 		w.wave=7;w.phase_time=543;w.set_hearth_level(3);w.shared={"wood":1000,"stone":1000,"crystal":100,"iron":100,"aether":100}
 		for id in w.resource_nodes:w.recv_resource(id,0,false);w.resource_nodes[id].respawn=1000

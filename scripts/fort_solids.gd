@@ -3,9 +3,42 @@ extends RefCounted
 
 # Small plants/litter and living actors deliberately do not use scenery collision.
 # Mesh-shaped static collision preserves arches, doorways and irregular rock edges.
-const KEYS := ["treasure_chest", "supply_crate", "barrel", "quarry_cart", "ruin_arch", "mine_portal", "cliff_chunk", "moss_rock", "camp_tent", "waystone", "trail_sign", "wrecked_caravan", "beast_den", "bandit_totem", "forgotten_shrine", "ruined_observatory", "dragon_nest", "quarry_crane", "quarry_retaining", "quarry_bridge", "stone_outcrop_a", "stone_outcrop_b", "stone_outcrop_c", "crystal_vein", "iron_ore", "aether_geode", "village_house", "village_well"]
+const KEYS := ["kiln_tent", "treasure_chest", "supply_crate", "barrel", "quarry_cart", "ruin_arch", "mine_portal", "cliff_chunk", "moss_rock", "camp_tent", "waystone", "trail_sign", "wrecked_caravan", "beast_den", "bandit_totem", "forgotten_shrine", "ruined_observatory", "dragon_nest", "quarry_crane", "quarry_retaining", "quarry_bridge", "stone_outcrop_a", "stone_outcrop_b", "stone_outcrop_c", "crystal_vein", "iron_ore", "aether_geode", "village_house", "village_well"]
 static var shapes:Dictionary = {}
 const HULLS := ["treasure_chest", "supply_crate", "barrel", "quarry_cart", "cliff_chunk", "moss_rock", "camp_tent", "waystone", "trail_sign", "stone_outcrop_a", "stone_outcrop_b", "stone_outcrop_c", "crystal_vein", "iron_ore", "aether_geode"]
+
+# Radius and clear trunk height in the model's own metres. Wind-blown
+# branches and roots must never snag a dwarf walking round the tree.
+const STEMS:={
+	"pine_tree":Vector2(.24,4.3), "birch_tree":Vector2(.18,3.45),
+	"elder_oak":Vector2(.38,3.6), "kiln_resin_grove":Vector2(.42,4.15),
+	"kiln_spore_grove":Vector2(.45,4.1)
+}
+
+static func trunk(node:Node3D,model:Node3D,species:String)->void:
+	var stem:Vector2=STEMS[species]
+	var scale:=model.basis.get_scale()
+	var cylinder:=CylinderShape3D.new()
+	cylinder.radius=stem.x*scale.x
+	cylinder.height=stem.y*scale.y
+	var body:=Visuals.add_static_collision(node,cylinder,Vector3.UP*cylinder.height*.5)
+	body.name="TreeTrunk"
+
+static func outcrop(node:Node3D,kind:String)->void:
+	# The frost and cinder groves are tall tapered columns. A short square
+	# block snagged riders at empty corners and let them walk on invisible tops.
+	if not shapes.has(kind):
+		var profile:=[Vector2(-.5,2.34),Vector2(1.9,2.4),Vector2(6.,1.78),Vector2(8.45,.68)]
+		if kind=="cinder":profile=[Vector2(-.5,2.5),Vector2(2.2,2.38),Vector2(6.1,2.23),Vector2(8.1,1.25)]
+		var points:=PackedVector3Array()
+		for ring in profile:
+			for i in 12:
+				var angle:=i*TAU/12.
+				points.append(Vector3(cos(angle)*ring.y,ring.x,sin(angle)*ring.y))
+		var hull:=ConvexPolygonShape3D.new()
+		hull.points=points
+		shapes[kind]=hull
+	Visuals.add_static_collision(node,shapes[kind])
 
 static func vertices(node:Node3D,pose:=Transform3D.IDENTITY)->PackedVector3Array:
 	var points:=PackedVector3Array()
@@ -18,15 +51,25 @@ static func vertices(node:Node3D,pose:=Transform3D.IDENTITY)->PackedVector3Array
 static func attach(model:Node3D,key:String)->void:
 	if key not in KEYS:return
 	if not shapes.has(key):
-		var points:=vertices(model)
-		if key in HULLS:
+		var points:=PackedVector3Array()
+		if key=="kiln_tent":
+			# Match the triangular canvas, leaving the thin guide ropes passable.
+			for side in [-1.32,1.32]:
+				for x in [-1.,1.]:
+					points.append(Vector3(x*1.27,-.03,side))
+					points.append(Vector3(x*.06,1.8,side))
+			var canvas:=ConvexPolygonShape3D.new()
+			canvas.points=points
+			shapes[key]=canvas
+		elif key in HULLS:
+			points=vertices(model)
 			# A single simplified hull keeps hundreds of deposits inexpensive for
 			# swarm steering. Only hollow architecture needs triangle collision.
 			var mesh:=ArrayMesh.new();var arrays:=[];arrays.resize(Mesh.ARRAY_MAX);arrays[Mesh.ARRAY_VERTEX]=points
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 			shapes[key]=mesh.create_convex_shape(true,true)
 		else:
-			var shape:=ConcavePolygonShape3D.new();shape.set_faces(points);shape.backface_collision=true
+			var shape:=ConcavePolygonShape3D.new();shape.set_faces(vertices(model));shape.backface_collision=true
 			shapes[key]=shape
 	var body:=Visuals.add_static_collision(model,shapes[key]);body.name="SolidGeometry"
 	model.set_meta("solid_asset",key)

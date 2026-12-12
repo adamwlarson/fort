@@ -186,7 +186,19 @@ func request(id:int,data:Dictionary)->void:
 	w.broadcast("recv_fx",[FortPieces.place(center)+Vector3.UP,Color("#ffcd72"),"","construction"])
 	w.personal(id,"%d pieces raised   ·   Ctrl + Z to undo"%batch.size())
 
+# Award the same XP for each piece whether it came from a plan or a single click.
+# Keep the last build pending until undo expires or the next placement replaces it.
+func settle(id:int)->void:
+	if not history.has(id):return
+	var job:Dictionary=history[id].built
+	history.erase(id)
+	var amount:=0
+	for k in job:
+		if b.pieces.has(k) and b.pieces[k].node.get_instance_id()==job[k]:amount+=1
+	if amount>0:FortStats.award(w,id,amount)
+
 func remember(id:int,items:Array)->void:
+	settle(id)
 	var built:Dictionary={}
 	for entry in items:
 		if b.pieces.has(entry.k):built[entry.k]=b.pieces[entry.k].node.get_instance_id()

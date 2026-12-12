@@ -90,7 +90,7 @@ func _build_site(site: Dictionary) -> void:
 		FortArt.box_collider(root,Vector3(5,1.1,2),Vector3(0,3,1.8))
 	elif kind=="camp":
 		for x in [-6,6]:
-			var tent:=_prop(root,"camp_tent",Vector3(x,0,3),1.3); FortArt.box_collider(tent,Vector3(2,1.4,2),Vector3(0,.7,0))
+			_prop(root,"camp_tent",Vector3(x,0,3),1.3)
 		_prop(root,"supply_crate",Vector3(-6,0,-3));_prop(root,"supply_crate",Vector3(6,0,-3))
 		FortArt.box_collider(root,Vector3(.6,6,.6),Vector3(0,3,3))
 	elif kind in ["shrine","ruins"]:

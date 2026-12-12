@@ -23,7 +23,7 @@ func _process(_delta:float)->void:
 	if not visible:return
 	# Rebuild only on selection or stock changes, including co-op deposits.
 	var plans:=world.pieces.plans
-	var state:=[world.build_tab,world.pieces.index,world.hearth_level,hash(world.shared),plans.active,plans.index,plans.line,world.expedition.realms.marks.size()]
+	var state:=[world.build_tab,world.pieces.index,world.hearth_level,hash(world.shared),plans.active,plans.index,plans.line,world.expedition.realms.marks.size(),world.roads.revision]
 	if state!=last_selection:
 		last_selection=state
 		queue_redraw()
@@ -81,6 +81,8 @@ func _draw()->void:
 			if short>0:missing[resource]=short
 		var note:="Ready" if missing.is_empty() else "Need "+FortGlyphs.cost(missing)
 		if world.hearth_level<int(spec.get("tier",1)):note="Hearth %d"%spec.tier
+		if spec.has("gift") and world.roads.level(spec.gift)<spec.favor:
+			note="%s  %d"%[world.roads.NAMES[spec.gift-6],spec.favor]
 		if spec.get("station","") in GameData.RARE and not world.expedition.realms.marks.has(spec.station):
 			note="Find  ·  Tier %d"%(3+world.expedition.rare_rank(spec.station))
 		text(at+Vector2(10,65),note,FortInterface.JADE if note=="Ready" else FortInterface.WARNING,11,108)
