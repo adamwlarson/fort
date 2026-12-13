@@ -123,7 +123,7 @@ func _build_menu() -> void:
 	title.add_theme_constant_override("shadow_offset_y",4)
 	menu.add_child(title)
 	var subtitle:=Label.new()
-	subtitle.text="T H E    L I V I N G    R O A D S"
+	subtitle.text="H E A R T H    &    H O M E"
 	subtitle.position=Vector2(164,113)
 	subtitle.add_theme_font_size_override("font_size",15)
 	subtitle.add_theme_color_override("font_color",FortInterface.PAPER)

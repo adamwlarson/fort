@@ -88,6 +88,8 @@ func action(id:int,fid:int,cmd:String,arg:int)->void:
 		w.personal(id,"That spot is taken.")
 		return
 	poses[id]={"fid":fid,"mood":cmd,"start":w.clock,"pos":p.position,"song":false}
+	if cmd=="rest" and not w.is_night and w._allow(id,"nap",45.):
+		w._set_health(id,minf(p.max_health,p.health+30.))
 	w.home.social_changed()
 
 func event(id:int,cmd:String,arg:int)->void:

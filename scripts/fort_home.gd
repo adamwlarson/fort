@@ -214,6 +214,11 @@ func salvage(fid:int)->void:
 	life.removed(fid);social.removed(fid)
 	erase(fid);sync([fid]);changed()
 
+func owns_bed(slot:int)->bool:
+	for item in items.values():
+		if item.kind=="Bed" and item.slot==slot:return true
+	return false
+
 func place(id:int,data:Dictionary)->void:
 	if not w._allow(id,"furnish",.24):return
 	var p:FortPlayer=w.players[id]
@@ -237,12 +242,13 @@ func place(id:int,data:Dictionary)->void:
 		var key:=fid
 		if key==0:
 			key=next_id;next_id+=1
+			# Only the first bed sets a rescue point. The owner may prefer the hearth.
+			if item.kind=="Bed" and not owns_bed(p.class_id):beds[p.class_id]=key
 		else:
 			social.removed(fid)
 			item.stash=items[fid].stash.duplicate()
 		install(key,item)
 		added.append(key)
-		if item.kind=="Bed" and not beds.has(p.class_id):beds[p.class_id]=key
 	sync(added)
 	w.broadcast("recv_fx",[report.pos+Vector3.UP*.8,FortInterface.GOLD,"","construction"])
 	w.personal(id,Sites.BOOK[data.kind][0]+(" raised   ·   E to visit" if data.kind in Sites.KITS else " placed   ·   O to furnish"))
@@ -295,7 +301,6 @@ func action(id:int,data:Dictionary)->void:
 		"rest":
 			if kind!="Bed":return
 			social.action(id,fid,"rest",0)
-			if not w.is_night and w._allow(id,"nap",45.):w._set_health(id,minf(p.max_health,p.health+30.))
 			return
 		"store":
 			if kind!="Chest":return
