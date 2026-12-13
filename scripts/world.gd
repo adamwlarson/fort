@@ -33,6 +33,8 @@ var frontier: FortFrontier
 var raid_spawned := 0
 const Roads:=preload("res://scripts/fort_roads.gd")
 var roads:Roads
+const Home:=preload("res://scripts/fort_home.gd")
+var home:Home
 var progression:FortProgression
 var construction:FortConstruction
 var gates:FortGates
@@ -137,6 +139,7 @@ func _ready() -> void:
 	castle=FortCastle.new(self)
 	castle.rebuild()
 	pieces=FortPieces.new(self)
+	home=Home.new(self)
 	wildlife=FortWildlife.new(self)
 	horde=FortHorde.new(self)
 	var ring_mesh:=TorusMesh.new()
@@ -163,7 +166,7 @@ func _ready() -> void:
 	readability=FortReadability.new();readability.world=self;add_child(readability)
 	FortVista.build_horizon(self)
 	FortGround.ensure(self)
-	show_toast("Welcome to Hearthhold. Hold E to gather; return your pack to the stockpile.",6)
+	show_toast("Hold E to gather   ·   B to build   ·   O for Hearth & Home",7)
 
 func _exit_tree() -> void:
 	# Release sky resources held in statics so nothing outlives the renderer.
@@ -255,6 +258,13 @@ func broadcast(method:String,args:Array=[]) -> void:
 		receive(method,args)
 
 func receive(method:String,args:Array) -> void:
+	if method=="recv_revelry":home.social.event.callv(args);return
+	if method in ["recv_fittings","recv_harvest","recv_party"]:
+		if multiplayer.is_server():return
+		if method=="recv_fittings":home.apply_rows.callv(args)
+		elif method=="recv_harvest":home.life.receive(args[0])
+		else:home.social.receive(args[0])
+		return
 	if method=="recv_gain":readability.gain.callv(args);return
 	if method=="recv_loot":sound.play("chest",-9);readability.loot.callv(args);return
 	if method=="recv_roads":roads.receive(args[0]);return
@@ -360,6 +370,7 @@ func full_state() -> Dictionary:
 	state["castle"]=castle.state()
 	state["pieces"]=pieces.state()
 	state["roads"]=roads.state()
+	state["home"]=home.state()
 	var resources:Dictionary={}
 	for id in resource_nodes:resources[id]=resource_nodes[id].amount
 	state["resources"]=resources
@@ -390,6 +401,7 @@ func recv_full(state:Dictionary) -> void:
 		recv_resource(int(id),int(state.resources[id]),false)
 	recv_snapshot(state)
 	if not multiplayer.is_server():roads.receive(state.get("roads",{}))
+	if not multiplayer.is_server():home.receive(state.get("home",{}))
 	if not multiplayer.is_server():FortRaidcraft.Vale.sync_warnings(self,state.get("vale_warnings",[]))
 	if state.ended:recv_end(state.victory,director.summary)
 
@@ -504,6 +516,7 @@ func _process(delta:float) -> void:
 	lap=_lap("animate",lap)
 	if ended:return
 	pets.tick(delta)
+	home.tick(delta)
 	phase_time=maxf(0,phase_time-delta)
 	if not multiplayer.is_server():return
 	expedition.tick(delta)
@@ -603,6 +616,12 @@ func day_length()->float:return DAY_LENGTH+(hearth_level-1)*30.0
 
 func resource_respawn_clear(r:Dictionary)->bool:
 	if castle and castle.blocks_resource(r.node.position):return false
+	# Use the same setback as a new foundation, including across cell seams.
+	if pieces:
+		var pos:Vector3=r.node.position
+		for x in range(ceili((pos.x-2.7)/4.),floori((pos.x+2.7)/4.)+1):
+			for z in range(ceili((pos.z-2.7)/4.),floori((pos.z+2.7)/4.)+1):
+				if pieces.pieces.has(FortPieces.key(0,x,z,0)) and Vector2(x*4.-pos.x,z*4.-pos.z).length()<2.7:return false
 	for d in defenses.values():
 		var offset:Vector3=(r.node.position-d.node.position).rotated(Vector3.UP,-d.node.rotation.y)
 		if FortPlacement.is_wall(d.kind):
@@ -629,6 +648,7 @@ func server_action(id:int,kind:String,data:Dictionary) -> void:
 	if kind in ["unstuck","unstuck_auto","unstuck_fall"]:FortRecovery.request(self,id,kind=="unstuck_auto",kind=="unstuck_fall");return
 	if p.health<=0:return
 	match kind:
+		"home":home.action(id,data)
 		"bell":expedition.resolve_bell(p,bool(data.get("restore",false)))
 		"ping":
 			if not _allow(id,"ping",2.0):return
@@ -714,6 +734,7 @@ func player_attack(_player:FortPlayer,direction:Vector3)->void:
 	request_action("attack",{"direction":direction})
 
 func player_interact(_player:FortPlayer,held:=false)->void:
+	if not held and not menu_open and _player.is_local_player() and not local_build_mode and hud.house.visit(_player):return
 	if not held and not menu_open and _player.is_local_player() and _player.mounted_ballista<0 and not local_build_mode and FortCooking.nearest(self,_player.position)>=0:
 		hud.cook.open_panel();return
 	var merchant_key:=FortMerchant.nearest(self,_player.position)
@@ -1148,6 +1169,10 @@ func build_block_reason(kind:String,pos:Vector3,rotation_y:float,_temporary:=fal
 	if Vector2(pos.x,pos.z).length()<3.1:return "Keep the hearth clear"
 	if pos.distance_to(FortHearthGrowth.STOCKPILE)<3 or pos.distance_to(FortHearthGrowth.workshop(self))<3:return "Keep the stockpile and workshop clear"
 	var footprint:=3.2 if kind=="Gatehouse" else (2.7 if kind=="Watchtower" else 2.0)
+	if home:
+		for item in home.items.values():
+			if absf(item.pos.y-pos.y)<3. and Home.Sites.touches(pos,Vector3(footprint*.6,0,footprint*.6),item.pos,Home.Sites.half(item.kind,item.yaw)):
+				return "Move the furnishings here first with O"
 	for obstacle in scenery_keepouts:
 		if FortGround.flat(pos,obstacle.pos)<footprint+obstacle.radius:return "Keep scenery and camp supplies clear"
 	if pos.distance_to(Vector3(-4.6,0,4.3))<footprint or pos.distance_to(Vector3(5.3,0,-4.4))<footprint:return "Keep camp supplies clear"
@@ -1803,9 +1828,10 @@ func _respawn(id:int)->void:
 	var p:FortPlayer=players[id]
 	# The pack is retained; a rescue costs time, not an unrecoverable resource loss.
 	p.invulnerable=4.0
-	broadcast("recv_teleport",[id,GameData.spawn_position(p.class_id)])
+	var landing:=home.destination(p)
+	broadcast("recv_teleport",[id,landing if landing.is_finite() else GameData.spawn_position(p.class_id)])
 	broadcast("recv_health",[id,p.max_health*0.65,0.0])
-	broadcast("recv_notice",["%s was rescued at the hearth."%p.display_name])
+	broadcast("recv_notice",["%s was rescued %s."%[p.display_name,"at home" if landing.is_finite() else "at the hearth"]])
 
 func recv_teleport(id:int,pos:Vector3,protect:=true)->void:
 	if not players.has(id):return
@@ -1917,6 +1943,7 @@ func show_toast(message:String,duration:=3.0)->void:
 	toast_text=message;toast_time=duration
 
 func toggle_pause()->void:
+	if hud.house.open:hud.house.close_panel();return
 	if hud.journal.open:hud.journal.close_panel();return
 	if hud.sheet.visible:hud.sheet.close_panel();return
 	if hud.merchant.visible:hud.merchant.close_panel();return
@@ -1998,6 +2025,9 @@ func objective_text()->String:
 	return "Workshop complete. Build, repair, and prepare for night. Enter when ready."
 
 func context_prompt(p:FortPlayer)->String:
+	if home and not home.items.is_empty():
+		var fid:=home.nearby(p)
+		if fid!=0 and home.in_reach(p,fid):return "E   "+Home.Sites.BOOK[home.items[fid].kind][0]+"    ·    O   Hearth & Home"
 	var errand:=roads.prompt(p.position)
 	if not errand.is_empty():return errand
 	if not is_night and expedition.bell==FortExpedition.Bell.CASTING and p.position.distance_to(expedition.bell_anchor())<3.8:

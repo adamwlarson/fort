@@ -2,6 +2,7 @@ class_name FortPlayer
 extends CharacterBody3D
 
 var peer_id := 1
+var furnish_click:=false
 var display_name := "Dwarf"
 var class_id := 0
 var role_id:int:
@@ -195,6 +196,8 @@ func shot_direction()->Vector3:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_local_player() or world.ended: return
+	if world.hud.house.handle(event):
+		get_viewport().set_input_as_handled();return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_N:
 		world.hud.journal.toggle()
 		get_viewport().set_input_as_handled();return
@@ -347,16 +350,17 @@ func _physics_process(delta: float) -> void:
 	camera.fov=lerpf(camera.fov,56.0 if aiming() else 62.0+ride_fov,1-exp(-8*delta))
 	camera.h_offset=lerpf(camera.h_offset,.85 if GameData.ranged(weapon) or mounted_ballista>=0 else 0.0,1-exp(-8*delta))
 	var can_act: bool = not world.menu_open and not world.ended and health > 0
+	if not Input.is_action_pressed("attack"):furnish_click=false
 	if can_act:
 		interact_timer -= delta
 		repair_timer -= delta
 		if Input.is_action_pressed("interact") and interact_timer <= 0 and mounted_ballista < 0:
 			world.player_interact(self,true)
 			interact_timer = 0.78*FortStats.gather_multiplier(self)
-		if Input.is_action_pressed("repair") and repair_timer <= 0:
+		if world.hud.house.tool.kind=="" and Input.is_action_pressed("repair") and repair_timer <= 0:
 			world.player_repair(self)
 			repair_timer = 0.65
-		if (Input.is_action_pressed("attack") or attack_buffer>0) and not world.local_build_mode: _try_attack()
+		if (Input.is_action_pressed("attack") or attack_buffer>0) and not world.local_build_mode and world.hud.house.tool.kind=="" and not furnish_click: _try_attack()
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back") if can_act else Vector2.ZERO
 	var forward := aim_direction()
 	var right := Vector3(cos(look_yaw), 0, -sin(look_yaw))

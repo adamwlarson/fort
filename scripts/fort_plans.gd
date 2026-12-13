@@ -136,7 +136,7 @@ func shadow()->FortPieces:
 	trial.spans=b.live_spans().duplicate()
 	return trial
 
-func inspect(items:Array[Dictionary],id:int)->Dictionary:
+func inspect(items:Array[Dictionary],id:int,clearance:Variant=null)->Dictionary:
 	var check:=shadow()
 	var info:={"why":"","cost":{},"items":[],"blocked":-1}
 	var p:FortPlayer=w.players[id]
@@ -147,7 +147,7 @@ func inspect(items:Array[Dictionary],id:int)->Dictionary:
 		if kind=="Foundation":
 			var cell:=FortPieces.unpack(k)
 			if check.castle_deck(cell[1],cell[2],0):continue
-		var why:="Walk closer to the site" if p.position.distance_to(FortPieces.place(k))>FortPieces.REACH else check.reason(kind,k,item.t)
+		var why:="Walk closer to the site" if p.position.distance_to(FortPieces.place(k))>FortPieces.REACH else check.reason(kind,k,item.t,clearance)
 		if why!="":
 			info.why=why;info.blocked=k;return info
 		check.spans[k]=check.support(kind,k,item.t,check.spans)
@@ -212,6 +212,7 @@ func undo(id:int)->void:
 	var trial:=shadow()
 	var job:Dictionary=history[id].built
 	for k in job:
+		if w.home.supports(k):w.personal(id,"Move the furnishings off this floor first with O");return
 		if not b.pieces.has(k) or b.pieces[k].node.get_instance_id()!=job[k] or b.pieces[k].hp<b.pieces[k].max_hp:
 			w.personal(id,"This build has changed since placement");return
 		if w.players[id].position.distance_to(FortPieces.place(k))>FortPieces.REACH:

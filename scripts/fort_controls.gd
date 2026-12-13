@@ -19,7 +19,7 @@ func _ready()->void:
 		["Space","Jump or hold for the jetpack"],
 		["T","Cycle travel gear"],
 		["M","Cycle local, regional and world maps"],
-		["N","Field journal and quest tracking"],
+		["N   /   O","Field journal or Hearth & Home"],
 		["Tab","Gear, level and stat points"]])
 	section(left,"DEFEND THE HEARTH",[
 		["Left click","Hold to attack or fire"],

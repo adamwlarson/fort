@@ -4,6 +4,8 @@ A playable Godot co-op survival build for one to eight dwarves. Gather by day, r
 
 ## Play
 
+**Fort 40 · Hearth & Home** adds furnished cottages, the Gilded Stag tavern, personal beds and storage, fishing, kitchen gardens, brewing and stable families. Press **O** to furnish a room, go fishing or play music. Visit a station with **E**. [Controls and recipes](RELEASE_NOTES_40.md) · [In-game captures and test notes](design/hearth-review/art40/PLAYTEST.md)
+
 **Fort 39 · The Living Roads** adds lasting village alliances, repeatable jobs and roadside encounters. Press **N** to track Bramblewick, **E** at its noticeboard for work, and **Tab** for runes and recurring crew caches. Dwarves can keep leveling past 60. [What's new and how to play](RELEASE_NOTES_39.md) · [In-game captures and playtest](design/hearth-review/art39/PLAYTEST.md)
 
 **Fort 38 · The Far Realms** lets you build your own working settlement. Press **B → Z → 3 → V** to preview a timber cabin on an open plot. Every wall, door and roof stays editable. Follow the roads beyond the keep to find nine new landmarks, then bring home five luminous relics. [Building guide and release notes](RELEASE_NOTES_38.md) · [Game captures and playtest](design/hearth-review/art38/PLAYTEST.md)

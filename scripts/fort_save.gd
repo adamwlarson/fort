@@ -30,6 +30,7 @@ static func player_state(p:FortPlayer)->Dictionary:
 static func capture(w:FortWorld)->Dictionary:
 	var data:Dictionary={"schema":FORMAT,"saved_at":Time.get_datetime_string_from_system(),"build":GameData.VERSION,"world":w.full_state(),"clock":w.clock,"characters":w.saved_characters.duplicate(true),"enemies":{},"defenses":{},"resources":{},"pet_runtime":{},"director":{}}
 	data.world.players={};data.world.enemies={};data.world.defenses={}
+	data.world.home=w.home.state(true)
 	for p in w.players.values():data.characters[p.class_id]=player_state(p)
 	for id in w.enemies:
 		data.enemies[id]=clean(w.enemies[id]);data.enemies[id]["position"]=w.enemies[id].node.position
@@ -65,6 +66,7 @@ static func validate(data:Variant)->String:
 	if not s.castle.get("rooms") is Dictionary or not s.castle.rooms.has("0:0:0") or s.castle.rooms.size()>128:return "Invalid castle layout"
 	if not s.castle.has_all(["revision","research"]) or not s.expedition.has_all(["seed","event","revision","time","claimed","boss_night","bosses_defeated"]):return "Incomplete castle / world seed"
 	if not FortWorld.Roads.valid(s.get("roads",{})):return "Invalid village or roadside quest"
+	if not FortWorld.Home.valid(s.get("home",{})):return "Invalid home or household inventory"
 	for id in s.get("roads",{}).get("rank",{}):
 		if int(id)-5>int(s.hearth_level):return "Village beyond the frontier"
 	var wonders:Variant=s.expedition.get("wonders",[])
@@ -211,6 +213,7 @@ static func restore(w:FortWorld,data:Dictionary)->void:
 	w.castle.receive(s.castle);w.castle.rebuild();w.castle.next_tick=data.castle_tick
 	w.pieces.receive(s.get("pieces",{}))
 	w.roads.receive(s.get("roads",{}),true)
+	w.home.receive(s.get("home",{}),true)
 	for id in data.enemies:
 		var saved:Dictionary=data.enemies[id];var elite_speed:=0.0
 		w.recv_enemy(id,saved.kind,saved.position,saved.max_hp,saved.camp,str(saved.get("elite","")))

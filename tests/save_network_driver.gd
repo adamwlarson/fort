@@ -51,8 +51,10 @@ func run()->void:
 		main._join();verify(await until(func():return is_instance_valid(main.world)),"client loads resumed run")
 		if not is_instance_valid(main.world):quit(1);return
 		var w:FortWorld=main.world;var p:=w.local_player()
-		var ridge:=FortTerrain.origin(w.expedition.seed_value)
+		var joining_seed:=w.expedition.seed_value
+		var ridge:=FortTerrain.origin(joining_seed)
 		verify(await until(func():return w.frontier.has_node("HollowbackRidge") and FortGround.flat(w.frontier.get_node("HollowbackRidge").position,ridge)<.01),"joining client reconstructs the same seeded ridge")
+		verify(w.expedition.seed_value==joining_seed,"the same world seed is used before and after full replication")
 		verify(await until(func():return w.resource_nodes.has(29000) and w.resource_nodes[29000].amount==0 and w.resource_nodes[29000].node.find_child("SolidGeometry",true,false).collision_layer==0),"saved cavern harvest state and disabled collision reach clients")
 		verify(await until(func():return p.weapon=="Crossbow" and p.position.z>4),"saved equipment and local position arrive reliably")
 		p.set_physics_process(false)

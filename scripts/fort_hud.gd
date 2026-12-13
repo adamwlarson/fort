@@ -2,6 +2,7 @@ class_name FortHUD
 extends CanvasLayer
 
 var journal:=preload("res://scripts/fort_journal.gd").new()
+var house:=preload("res://scripts/fort_home_menu.gd").new()
 var world: Node3D
 var top:PanelContainer
 var lower:PanelContainer
@@ -210,6 +211,7 @@ func _ready() -> void:
 	build.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	build.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	journal.world=world;add_child(journal)
+	house.w=world;add_child(house)
 
 func icon(parent: Control, kind: String, pos: Vector2, extent := 48.0) -> void:
 	var glyph := FortIcon.new()
@@ -273,6 +275,7 @@ func _process(delta:float)->void:
 	if not is_instance_valid(world):return
 	menu_scrim.visible=world.menu_open
 	menu_scrim.color.a=.06 if world.castle and world.castle.menu.panel.visible else .72
+	if house.open:menu_scrim.color.a=.54 if house.page=="book" else .15
 	var p:FortPlayer=world.local_player()
 	phase.text="%s %d  ·  %02d:%02d"%["NIGHT" if world.is_night else "DAY",world.wave if world.is_night else world.wave+1,maxi(0,int(world.phase_time))/60,maxi(0,int(world.phase_time))%60]
 	hearth.value=world.fort_health/world.fort_max_health*100
@@ -299,7 +302,7 @@ func _process(delta:float)->void:
 		if not portrait_ready:
 			portrait(p.class_id)
 		ability.visible=not world.menu_open and not world.ended and map.mode!=3
-		prompt.text=world.context_prompt(p)
+		prompt.text=world.context_prompt(p) if house.tool.kind=="" and not house.open else ""
 		var direction:Vector3=-p.position
 		compass.text=world.expedition.region_name(p.position)
 		if direction.length()>10:compass.text+="  ·  Hearth %dm %s"%[int(direction.length()),world.direction_to_home(p)]

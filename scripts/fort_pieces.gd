@@ -225,7 +225,7 @@ func can_afford(kind:String)->bool:
 		if int(world.shared.get(resource,0))<int(cost(kind)[resource]):return false
 	return true
 
-func reason(kind:String,k:int,t:int)->String:
+func reason(kind:String,k:int,t:int,clearance:Variant=null)->String:
 	if not valid_key(kind,k):return "Invalid location"
 	var spec:Dictionary=KINDS[kind];var u:=unpack(k);var slot:int=u[0];var ix:int=u[1];var iz:int=u[2];var level:int=u[3]
 	if world.hearth_level<int(spec.get("tier",1)):return "%s needs Hearth tier %d. Upgrade the hearth with U."%[spec.name,spec.tier]
@@ -236,6 +236,7 @@ func reason(kind:String,k:int,t:int)->String:
 	if pieces.size()>=LIMIT:return "The fort has reached its limit of %d pieces"%LIMIT
 	var pos:=place(k)
 	if Vector2(pos.x,pos.z).length()>world.build_radius():return "Build within %dm of the hearth (upgrade the hearth to expand)"%world.build_radius()
+	if world.home and world.home.sites.blocks_piece(kind,k,t):return "Move the furnishings here first with O"
 	for s in slots(kind,k,t):
 		if occupied.has(s):
 			var owner:Dictionary=pieces.get(occupied[s],{})
@@ -257,7 +258,9 @@ func reason(kind:String,k:int,t:int)->String:
 				for obstacle in world.scenery_keepouts:
 					if Vector2(pos.x-obstacle.pos.x,pos.z-obstacle.pos.z).length()<2.2+float(obstacle.radius):return "Keep scenery and camp supplies clear"
 				for resource in world.resource_nodes.values():
-					if resource.amount>0 and Vector2(pos.x-resource.node.position.x,pos.z-resource.node.position.z).length()<2.7:return "Clear the resource before building here"
+					if resource.amount>0 and Vector2(pos.x-resource.node.position.x,pos.z-resource.node.position.z).length()<2.7:
+						if clearance==null:return "Clear the resource before building here"
+						clearance[resource.node.position]=resource.kind
 				for d in world.defenses.values():
 					var at:Vector3=d.node.position
 					if at.y<1.0 and absf(at.x-pos.x)<2.9 and absf(at.z-pos.z)<2.9:return "A defense is standing here. Salvage it first (G)."
@@ -321,6 +324,7 @@ func request_place(id:int,data:Dictionary)->void:
 
 func request_remove(id:int,k:int)->void:
 	if not pieces.has(k) or not world._allow(id,"piece_remove",.25):return
+	if world.home.supports(k):world.personal(id,"Move the furnishings off this floor first with O");return
 	var p:FortPlayer=world.players[id]
 	if p.mounted_ballista>=0 or p.position.distance_to(place(k))>REACH:return
 	var d:Dictionary=pieces[k]

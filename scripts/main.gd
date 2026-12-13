@@ -53,7 +53,7 @@ func _ready() -> void:
 	internet.changed.connect(_refresh_internet)
 	# Every game RPC goes through the host; no peer-to-peer relay is needed.
 	multiplayer.server_relay = false
-	get_window().title = "FORT — The Living Roads"
+	get_window().title = "FORT — Hearth & Home"
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
@@ -630,14 +630,14 @@ func receive_lobby(roster: Dictionary) -> void:
 func _start_match() -> void:
 	if not multiplayer.is_server() or not lobby_active or not _crew_ready() or is_instance_valid(world):return
 	lobby_active = false
-	_start_world()
 	var resuming:=not pending_save.is_empty()
+	_start_world(int(pending_save.world.expedition.seed) if resuming else -1)
 	if resuming:FortSave.restore(world,pending_save);pending_save={}
 	world.add_network_player(1, player_info[1])
 	for id in player_info:
 		if id == 1:continue
 		world.prepare_network_player(id, player_info[id])
-		begin_remote.rpc_id(id, player_info)
+		begin_remote.rpc_id(id, player_info, world.expedition.seed_value)
 	if not resuming:world.configure_opening_day()
 	if not resuming and not "--fort-test" in OS.get_cmdline_user_args():world.pieces.starter()
 
@@ -674,7 +674,7 @@ func register_player(display_name:String, class_id:int) -> void:
 	player_info[peer_id] = info
 	if is_instance_valid(world):
 		world.prepare_network_player(peer_id, info)
-		begin_remote.rpc_id(peer_id, player_info)
+		begin_remote.rpc_id(peer_id, player_info, world.expedition.seed_value)
 	else:_sync_lobby()
 
 @rpc("any_peer","call_remote","reliable")
@@ -693,11 +693,13 @@ func client_world_ready()->void:
 		ready_peers[peer_id]=true
 
 @rpc("authority", "call_remote", "reliable")
-func begin_remote(roster:Dictionary) -> void:
+func begin_remote(roster:Dictionary,seed_value:int) -> void:
 	if is_instance_valid(world):return
 	connecting = false; lobby_active = false
 	player_info = roster
-	_start_world()
+	# The terrain and sites are seeded during _ready, before the first full
+	# snapshot. Joining a saved kingdom must use the host's seed from frame one.
+	_start_world(seed_value)
 	for raw_id in roster:
 		world.add_network_player(int(raw_id), roster[raw_id])
 	client_world_ready.rpc_id(1)
