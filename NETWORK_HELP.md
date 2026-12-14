@@ -4,7 +4,7 @@
 
 1. Sign in and start Fort with **Play**. Everyone needs the same update. Keep the launcher open.
 2. Choose **Host Room**. Use **Copy Code** to send the ten-character code to friends. During an expedition, press **Esc** to copy it again.
-3. Friends paste the code in Fort, choose **Join Room**, then **Ready Up**. The host chooses **Start Expedition**. A room selected in Buildcade opens automatically.
+3. Friends copy the code and click **Paste & Join** in Fort, or type the code and press **Enter**. Guests choose **Ready Up** and the host chooses **Start Expedition**. A room selected in Buildcade opens automatically.
 4. To continue a saved world, choose your previous dwarf and **Load Expedition**. Leave **Host a private Buildcade room** checked for co-op or clear it to resume solo. The host keeps the expedition save.
 
 If the room disconnects, the host can save and exit. Sign back in, reopen Fort through the launcher and share the new room code. Solo and local saves work offline. If you see address and port controls, check that you launched the updated Buildcade edition.

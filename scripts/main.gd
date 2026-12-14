@@ -41,6 +41,7 @@ var transport_connected := false
 var pending_save:Dictionary={}
 var save_menu:FortSaveMenu
 var room_code:LineEdit
+var read_clipboard:Callable=DisplayServer.clipboard_get
 var recovered_save := false
 
 func _process(_delta: float) -> void:
@@ -233,7 +234,7 @@ func _build_menu() -> void:
 		badge.add_theme_color_override("font_color",FortInterface.GOLD)
 		stack.add_child(badge)
 		room_code=LineEdit.new()
-		room_code.placeholder_text="Joining? Paste a room code"
+		room_code.placeholder_text="Room code (or use Paste & Join)"
 		room_code.custom_minimum_size.y=40
 		room_code.max_length=32
 		room_code.text_submitted.connect(func(_value:String):_join())
@@ -252,8 +253,14 @@ func _build_menu() -> void:
 	host_button.pressed.connect(_host)
 	row.add_child(host_button)
 	var join_button := _button("JOIN ROOM" if relay.edition else "JOIN CREW", Color("337b83"))
+	if relay.edition and relay.connected():
+		join_button.text="PASTE & JOIN"
+		room_code.text_changed.connect(func(value:String):
+			join_button.text="PASTE & JOIN" if value.strip_edges().is_empty() else "JOIN ROOM")
 	join_button.pressed.connect(func():
-		if not relay.edition and not network_options.button_pressed:
+		if relay.edition and room_code.text.strip_edges().is_empty():
+			_join_room_code(read_clipboard.call())
+		elif not relay.edition and not network_options.button_pressed:
 			network_options.button_pressed=true
 			address_edit.grab_focus()
 			status_label.text="Enter the host address, then press Join Crew."
@@ -277,7 +284,7 @@ func _build_menu() -> void:
 	status_label = Label.new()
 	status_label.text = "FORT %s    ·    Solo or co-op with up to eight dwarves." % BUILD_VERSION
 	if relay.edition:
-		status_label.text="Host a room to get a code, or enter a friend’s code to join. Keep Buildcade open while playing." if relay.connected() else relay.OFFLINE
+		status_label.text="Host a room or copy a friend’s code and choose Paste & Join. Keep Buildcade open while playing." if relay.connected() else relay.OFFLINE
 	status_label.add_theme_font_size_override("font_size",13)
 	status_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -552,16 +559,21 @@ static func parse_endpoint(text: String, fallback_port: int) -> Dictionary:
 	if not address.is_valid_ip_address() or port < 1 or port > 65535: return {}
 	return {"address": address, "port": port}
 
+func _join_room_code(value:String)->void:
+	if not relay.connected():status_label.text=relay.OFFLINE;return
+	var invite:=value.strip_edges().to_upper()
+	if invite.length()==11 and invite[5] in [" ","-"]:
+		invite=invite.erase(5,1)
+	if invite.length()!=10 or invite[0] in ["+","-"] or not invite.is_valid_hex_number(false):
+		status_label.text="Copy the host’s 10-character room code, or type it here and press Enter."
+		room_code.grab_focus()
+		return
+	_open_room("join",invite)
+
 func _join() -> void:
 	if is_instance_valid(world) or lobby_active or connecting:return
 	if relay.edition:
-		if not relay.connected():status_label.text=relay.OFFLINE;return
-		var invite:=room_code.text.strip_edges().to_upper()
-		if invite.length()!=10 or invite[0] in ["+","-"] or not invite.is_valid_hex_number(false):
-			status_label.text="Enter the 10-character code from the host’s Buildcade lobby."
-			room_code.grab_focus()
-			return
-		_open_room("join",invite)
+		_join_room_code(room_code.text)
 		return
 	var endpoint := parse_endpoint(address_edit.text, int(port_edit.value))
 	if endpoint.is_empty():

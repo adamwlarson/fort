@@ -81,16 +81,26 @@ func run()->void:
 		code.store_string(sdk.code)
 		code.close()
 	else:
+		var join_button:Button=game.connection_buttons.get_child(1)
+		if join_button.text!="PASTE & JOIN":return fail("missing paste shortcut")
+		game.read_clipboard=func():return "unrelated clipboard contents"
+		join_button.pressed.emit()
+		if game.connecting or not game.room_code.text.is_empty():return fail("unrelated clipboard exposed")
 		game.room_code.text="127.0.0.1"
-		game.connection_buttons.get_child(1).pressed.emit()
+		game.room_code.text_changed.emit(game.room_code.text)
+		if join_button.text!="JOIN ROOM":return fail("missing typed join")
+		join_button.pressed.emit()
 		if game.connecting or not "code" in game.status_label.text:return fail("accepted address")
 		game.room_code.text="0000000000"
-		game.connection_buttons.get_child(1).pressed.emit()
+		game.room_code.text_submitted.emit(game.room_code.text)
 		if not await until(func():return not game.connecting and not sdk.busy()):return fail("bad code")
 		if not "code" in game.status_label.text:return fail("invalid code guidance")
 		if not await until(func():return FileAccess.file_exists(exchange+"/invite")):return fail("invite")
-		game.room_code.text=FileAccess.get_file_as_string(exchange+"/invite").to_lower()
-		game.connection_buttons.get_child(1).pressed.emit()
+		game.room_code.clear()
+		if join_button.text!="PASTE & JOIN":return fail("paste shortcut after clearing")
+		var code:=FileAccess.get_file_as_string(exchange+"/invite").to_lower()
+		game.read_clipboard=func():return " "+code.left(5)+"-"+code.right(5)+"\n"
+		join_button.pressed.emit()
 	if not await until(func():return game.player_info.size()==2):return fail("lobby: "+game.status_label.text)
 	if not clear_of_ip() or not "Buildcade" in visible_text(game.lobby):return fail("lobby guidance")
 	if not is_host:
