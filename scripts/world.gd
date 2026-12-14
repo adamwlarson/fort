@@ -35,6 +35,7 @@ const Roads:=preload("res://scripts/fort_roads.gd")
 var roads:Roads
 const Home:=preload("res://scripts/fort_home.gd")
 var home:Home
+var smith:FortSmith
 var progression:FortProgression
 var construction:FortConstruction
 var gates:FortGates
@@ -142,6 +143,7 @@ func _ready() -> void:
 	castle.rebuild()
 	pieces=FortPieces.new(self)
 	home=Home.new(self)
+	smith=FortSmith.new(self)
 	wildlife=FortWildlife.new(self)
 	horde=FortHorde.new(self)
 	var ring_mesh:=TorusMesh.new()
@@ -260,6 +262,7 @@ func broadcast(method:String,args:Array=[]) -> void:
 		receive(method,args)
 
 func receive(method:String,args:Array) -> void:
+	if method=="recv_smith":smith.receive(args[0]);return
 	if method=="recv_revelry":home.social.event.callv(args);return
 	if method in ["recv_fittings","recv_harvest","recv_party"]:
 		if multiplayer.is_server():return
@@ -315,6 +318,7 @@ func recv_player(id:int,info:Dictionary) -> void:
 	player.target_position=player.position
 	players[id]=player
 	if multiplayer.is_server():FortSave.restore_player(self,player)
+	smith.apply(player)
 	if multiplayer.is_server() and progression:progression.grant_loot(player)
 	if multiplayer.is_server() and encounters:encounters.grant_loot(player)
 	if multiplayer.is_server() and expedition and expedition.bosses_defeated>0:
@@ -373,6 +377,7 @@ func full_state() -> Dictionary:
 	state["pieces"]=pieces.state()
 	state["roads"]=roads.state()
 	state["home"]=home.state()
+	state["smith"]=smith.state()
 	var resources:Dictionary={}
 	for id in resource_nodes:resources[id]=resource_nodes[id].amount
 	state["resources"]=resources
@@ -401,6 +406,7 @@ func recv_full(state:Dictionary) -> void:
 	for args in state.swarm:callv("recv_enemy",args)
 	for id in state.resources:
 		recv_resource(int(id),int(state.resources[id]),false)
+	smith.receive(state.get("smith",{}))
 	recv_snapshot(state)
 	if not multiplayer.is_server():roads.receive(state.get("roads",{}))
 	if not multiplayer.is_server():home.receive(state.get("home",{}))
@@ -656,6 +662,10 @@ func server_action(id:int,kind:String,data:Dictionary) -> void:
 	if p.health<=0:return
 	match kind:
 		"home":home.action(id,data)
+		"smith":smith.action(id,data)
+		"forge_blink":
+			if p.boons.has("blink") and _allow(id,"forge_blink",2.8):
+				broadcast("recv_fx",[p.position+Vector3.UP*.64,Color("#b29bff"),"","build"])
 		"bell":expedition.resolve_bell(p,bool(data.get("restore",false)))
 		"ping":
 			if not _allow(id,"ping",2.0):return
@@ -905,8 +915,8 @@ func _gather(id:int,resource_id:int)->void:
 	if p.total_carried()>=p.carry_limit:
 		personal(id,"Pack full. Bring it home to the shared stockpile.")
 		return
-	var amount:=mini(mini((3 if p.role_id==3 else 2)*expedition.gather_multiplier(),r.amount),p.carry_limit-p.total_carried())
-	if amount>0 and r.amount>amount and p.total_carried()+amount<p.carry_limit and randf()<FortStats.bonus_chance(p):amount+=1
+	var amount:=mini(mini((3 if p.role_id==3 else 2)*expedition.gather_multiplier()+int(p.boons.get("timber" if r.kind=="wood" else "ore",0)),r.amount),p.carry_limit-p.total_carried())
+	if amount>0 and r.amount>amount and p.total_carried()+amount<p.carry_limit and randf()<FortStats.bonus_chance(p)+.01*int(p.boons.get("find",0)):amount+=1
 	if amount>0 and r.amount>amount and p.total_carried()+amount<p.carry_limit and randf()<FortAttune.gather_chance(self):amount+=1
 	if amount>0 and r.amount>amount and p.total_carried()+amount<p.carry_limit and FortCooking.has(p,"bountiful"):amount+=1
 	p.carrying[r.kind]=int(p.carrying.get(r.kind,0))+amount
@@ -1028,7 +1038,7 @@ func _fire_crossbow(p:FortPlayer,direction:Vector3,kind:="Crossbow")->void:
 
 func _ability(id:int)->void:
 	var p:FortPlayer=players[id]
-	var interval:=(30.0 if p.role_id==2 else 12.0)*FortStats.cooldown_multiplier(p)
+	var interval:=(30.0 if p.role_id==2 else 12.0)*FortStats.cooldown_multiplier(p)/(1.+.01*int(p.boons.get("focus",0)))
 	if not _allow(id,"ability",interval):return
 	p.ability_cooldown=interval
 	broadcast("recv_action",[id,"ability"])
@@ -1847,6 +1857,7 @@ func _set_health(id:int,value:float)->void:
 	if not players.has(id):return
 	var p:FortPlayer=players[id]
 	if value<p.health and (p.invulnerable>0 or p.health<=0):return
+	if value<p.health:value=p.health-(p.health-value)*(1.-.01*int(p.boons.get("guard",0)))
 	if value<p.health and p.armor:value=p.health-(p.health-value)*0.8
 	if value<p.health and FortCooking.has(p,"thick"):value=p.health-(p.health-value)*0.75
 	value=clampf(value,0,p.max_health)
@@ -1993,6 +2004,7 @@ func show_toast(message:String,duration:=3.0)->void:
 
 func toggle_pause()->void:
 	if hud.house.open:hud.house.close_panel();return
+	if hud.outfitter.visible:hud.outfitter.close_panel();return
 	if hud.stable.visible:hud.stable.close_panel();return
 	if hud.journal.open:hud.journal.close_panel();return
 	if hud.sheet.visible:hud.sheet.close_panel();return
@@ -2100,7 +2112,7 @@ func context_prompt(p:FortPlayer)->String:
 	for ally in players.values():
 		if ally.health<=0 and p.position.distance_to(ally.position)<2.7:return "HOLD E   Revive "+ally.display_name
 	if p.position.distance_to(FortHearthGrowth.STOCKPILE)<3.2 and p.total_carried()>0:return "E   Deposit pack into SHARED stockpile"
-	if p.position.distance_to(FortHearthGrowth.workshop(self))<3.2:return "E   Open WORKSHOP   /   Craft & equip weapons"
+	if p.position.distance_to(FortHearthGrowth.workshop(self))<3.2:return "E   Workshop and weapons     /     I   Forge equipment"
 	if castle.prompt(p)!="":return castle.prompt(p)
 	var gate_id:=gates.nearest(p.position)
 	if gate_id>=0:

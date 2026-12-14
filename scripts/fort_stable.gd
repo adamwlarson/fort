@@ -72,29 +72,7 @@ func _ready()->void:
 
 func setup_preview()->void:
 	if viewport or DisplayServer.get_name()=="headless":return
-	viewport=SubViewport.new()
-	viewport.size=Vector2i(918,485)
-	viewport.transparent_bg=true;viewport.own_world_3d=true
-	viewport.msaa_3d=Viewport.MSAA_2X
-	stage.add_child(viewport)
-	var frame:=TextureRect.new();frame.size=stage.size
-	frame.texture=viewport.get_texture();frame.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	frame.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;stage.add_child(frame)
-	var env:=WorldEnvironment.new()
-	env.environment=Environment.new()
-	env.environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color=Color("#c3d5ff");env.environment.ambient_light_energy=.58
-	viewport.add_child(env)
-	for rear in [false,true]:
-		var light:=DirectionalLight3D.new()
-		light.rotation_degrees=Vector3(-37,147,0) if rear else Vector3(-42,-39,0)
-		light.light_color=Color("#9aceff") if rear else Color("#ffe3be")
-		light.light_energy=1.16 if rear else 1.42
-		viewport.add_child(light)
-	var cam:=Camera3D.new()
-	cam.projection=Camera3D.PROJECTION_ORTHOGONAL;cam.size=3.65
-	cam.position=Vector3(0,2.42,6.3)
-	viewport.add_child(cam);cam.look_at(Vector3(0,1.25,0));cam.current=true
+	viewport=preload("res://scripts/fort_turntable.gd").create(stage)
 
 func rotate_view(event:InputEvent)->void:
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:dragging=event.pressed
@@ -126,6 +104,7 @@ func choose(id:int)->void:
 	if model:model.queue_free()
 	viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 	model=FortArt.make_mount(id)
+	if M.riding(id):FortSmith.Wear.mount(model,w.smith.book(w.local_player()))
 	viewport.add_child(model)
 	model.position=Vector3.ZERO
 	model.rotation.y=yaw

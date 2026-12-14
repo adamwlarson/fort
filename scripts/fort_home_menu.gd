@@ -7,7 +7,7 @@ const Place:=preload("res://scripts/fort_home_place.gd")
 const GROUPS:=[
 	["Cottage","Bed","Chest","Rug","Painting","Banner","Trophy","Fireplace"],
 	["Tavern","Bar","Games","Lute","Chair","Table","Keg","Fireplace"],
-	["Planter","Stable","Keg","Fireplace","Table","Rug"]]
+	["Planter","Stable","Keg","Fireplace","Table","Rug"],FortSmith.C.STATIONS]
 const TAB:=["Furnish","Nearby","Fishing","Social"]
 var w:FortWorld
 var tool:Place
@@ -84,7 +84,7 @@ func _ready()->void:
 	body.add_theme_constant_override("line_spacing",0)
 	body.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	body.vertical_alignment=VERTICAL_ALIGNMENT_TOP
-	for i in 3:groups.append(button(c,Rect2(29+i*191,192,184,42),["Bedroom","Taproom","Homestead"][i],collection.bind(i)))
+	for i in 4:groups.append(button(c,Rect2(29+i*143,192,138,42),["Bedroom","Taproom","Homestead","Workshops"][i],collection.bind(i)))
 	for i in 10:
 		var b:=button(c,Rect2(29+(i%2)*286,268+(i/2)*59,280,55),"",press.bind(i))
 		b.add_theme_stylebox_override("hover",active);b.add_theme_stylebox_override("disabled",idle)
@@ -122,7 +122,7 @@ func show_page(next_page:String,key:int)->void:
 	left.visible=page=="book";display.set_process(left.visible)
 	if page=="book":
 		for kind in Sites.BOOK:
-			if not price.has(kind):price[kind]=w.home.sites.price(kind)
+			price[kind]=w.home.sites.price(kind,w.local_player().boons.has("builder"))
 		display.preview(selected,style)
 	refresh()
 
@@ -153,6 +153,8 @@ func visit(p:FortPlayer)->bool:
 func station(key:int)->void:
 	if not w.home.items.has(key):return
 	var kind:String=w.home.items[key].kind
+	if kind in FortSmith.C.STATIONS:
+		close_panel();w.hud.outfitter.open_panel(key);return
 	if kind in w.home.PARTY_KINDS:show_page("social",key)
 	elif kind in w.home.LIFE_KINDS:show_page("life",key)
 	else:show_page("item",key)
@@ -225,6 +227,7 @@ func furnishing(p:FortPlayer)->Dictionary:
 	if page=="edit":
 		if confirm:
 			words="Pack this up and return the materials to crew stock?\nThe floor and walls will stay in place."
+			if item.get("rank",1)>1:words="Packing returns the base materials. Station upgrades will be lost. Move it to keep its rank."
 			rows=[{"label":"Pack away","cmd":"salvage","close":true},{"label":"Keep here","cmd":"cancel"}]
 		else:
 			rows=[{"label":"Move","cmd":"move","hint":"Keep its contents"},{"label":"Change finish","cmd":"dye","hint":"Current   ·   "+Sites.STYLES[item.style]},{"label":"Pack away","cmd":"pack","hint":"Return materials to stock"}]

@@ -212,6 +212,9 @@ func interact(player_id:int) -> bool:
 	if id==101:world.expedition.find_casting()
 	var tier:int=site.spec.tier;var rare:bool=site.spec.type=="dragon"
 	var received:Dictionary={};var new_items:Array=[]
+	if rare:
+		world.shared["scale"]=int(world.shared.get("scale",0))+3
+		new_items.append("3 dragon scales")
 	for resource in GameData.RESOURCES:
 		if resource=="iron" and tier<2 or resource=="aether" and tier<3:continue
 		if resource in GameData.FOOD or resource in GameData.MEALS:continue
@@ -307,7 +310,7 @@ func _strike(e:Dictionary,site:Dictionary) -> void:
 	for p in world.players.values():
 		if p.health<=0 or FortGround.flat(p.position,site.spec.pos)>44:continue
 		if in_strike(p.position,e.strike_origin,e.strike_goal,e.strike_shape) and FortSiege.clear(world,e.strike_origin,p.position):
-			world._set_health(p.peer_id,p.health-(38 if dragon else 23))
+			world._set_health(p.peer_id,p.health-(38*(1.-.01*int(p.boons.get("resist",0))) if e.kind=="Emberdrake" else (38 if dragon else 23)))
 	world.broadcast("recv_fx",[e.strike_origin,Color("#ee8744") if e.kind=="Emberdrake" else Color("#a4d5df"),"",("wild_fire" if e.kind=="Emberdrake" else "wild_ice") if dragon else "wild_impact",e.strike_goal])
 	if e.strike_shape=="charge":e.node.move_and_collide((e.strike_goal-e.node.position).limit_length(7))
 

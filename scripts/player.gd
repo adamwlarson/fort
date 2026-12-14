@@ -13,6 +13,10 @@ var carrying := {"wood":0, "stone":0, "crystal":0}
 var carry_limit := 18
 var travel_mode := 0
 var mount:=FortMounts.new()
+var boons:Dictionary={}
+var blink_time:=0.
+var blink_delay:=0.
+var ice_delay:=0.
 var body_shape:CollisionShape3D
 var horse_shape:CollisionShape3D
 var horse_heading:=0.
@@ -197,6 +201,18 @@ func shot_direction()->Vector3:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_local_player() or world.ended: return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if world.hud.outfitter.visible and event.physical_keycode in [KEY_I,KEY_TAB,KEY_ESCAPE,KEY_O]:
+			if event.physical_keycode==KEY_O:world.hud.outfitter.build()
+			else:world.hud.outfitter.close_panel()
+			get_viewport().set_input_as_handled();return
+		if event.physical_keycode==KEY_I and (world.forge_open or world.hud.sheet.visible):
+			var at_workshop:bool=world.forge_open
+			world.toggle_pause();world.hud.outfitter.open_panel(0 if at_workshop else -1)
+			get_viewport().set_input_as_handled();return
+		if event.physical_keycode==KEY_I and not world.menu_open and world.hud.house.tool.kind=="":
+			world.hud.outfitter.open_panel()
+			get_viewport().set_input_as_handled();return
 	if world.hud.house.handle(event):
 		get_viewport().set_input_as_handled();return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_P:
@@ -334,8 +350,9 @@ func _physics_process(delta: float) -> void:
 	invulnerable = maxf(0, invulnerable - delta)
 	down_time = maxf(0, down_time - delta)
 	_animate(delta)
+	if boons.has("ice"):FortSmith.Wear.motion(self,delta)
 	# Glowcap Broth: a soft light that follows the dwarf.
-	if FortCooking.has(self,"glowing")!=is_instance_valid(buff_light):
+	if (FortCooking.has(self,"glowing") or boons.has("lantern"))!=is_instance_valid(buff_light):
 		if is_instance_valid(buff_light):buff_light.queue_free();buff_light=null
 		else:
 			buff_light=OmniLight3D.new();buff_light.light_color=Color("#7ff0d2");buff_light.light_energy=.9;buff_light.omni_range=9.0;buff_light.position=Vector3(0,1.4,0);add_child(buff_light)
@@ -382,6 +399,13 @@ func _physics_process(delta: float) -> void:
 	if rally_time > 0: speed *= 1.25
 	var sprint:=can_act and Input.is_action_pressed("sprint")
 	speed*=mount.speed(self,delta,sprint)
+	speed*=1.+.01*int(boons.get("ride" if FortMounts.riding(travel_mode) else "speed",0))
+	blink_delay=maxf(0.,blink_delay-delta)
+	blink_time=maxf(0.,blink_time-delta)
+	if sprint and travel_mode==0 and boons.has("blink") and blink_delay<=0 and direction.length_squared()>.1 and Input.is_action_just_pressed("sprint"):
+		blink_delay=3.
+		blink_time=.17
+		world.request_action("forge_blink",{})
 	if action_time > 0 and travel_mode == 0: speed *= 0.5
 	if FortCooking.has(self,"fleet"): speed *= 1.15
 	if travel_mode>=FortMounts.HART:speed=minf(speed,26.)
@@ -391,9 +415,14 @@ func _physics_process(delta: float) -> void:
 	if dash_time > 0:
 		direction = forward
 		speed = 22.0
+	if blink_time>0. and travel_mode==0:
+		# Sweep the whole stride through move_and_slide so solid walls stop the blink.
+		velocity.x=direction.x*23.
+		velocity.z=direction.z*23.
 	velocity.x = move_toward(velocity.x, direction.x * speed, 32.0 * delta)
 	velocity.z = move_toward(velocity.z, direction.z * speed, 32.0 * delta)
-	coyote_time = 0.12 if is_on_floor() else maxf(0, coyote_time - delta)
+	var frozen:=FortSmith.Wear.on_ice(self)
+	coyote_time = 0.12 if is_on_floor() or frozen else maxf(0, coyote_time - delta)
 	jump_buffer = maxf(0, jump_buffer - delta)
 	if is_on_floor(): fuel = minf(4.0, fuel + delta * 1.4)
 	if travel_mode>=FortMounts.HART:
@@ -407,6 +436,7 @@ func _physics_process(delta: float) -> void:
 			velocity.y = 8.3
 			jump_buffer = 0
 			coyote_time = 0
+	if frozen and velocity.y<=0.:velocity.y=clampf((FortGround.WATER+.045-position.y)/maxf(.001,delta),-1.,6.)
 	if mounted_ballista >= 0: velocity = Vector3.ZERO
 	else:
 		var before:=position
@@ -634,6 +664,7 @@ func set_travel_mode(mode: int) -> void:
 	if mode>0:
 		mount_visual=FortArt.make_mount(mode)
 		gear_root.add_child(mount_visual)
+		if world.smith:FortSmith.Wear.tack(self,world.smith.book(self))
 		if riding:
 			if mode>=FortMounts.HART:mount.attach(self)
 			var rigs:=mount_visual.find_children("*","Skeleton3D",true,false)
@@ -669,8 +700,8 @@ func apply_progression(pack_level:int,items:PackedStringArray,ironheart:bool,rev
 	backpack_level=clampi(pack_level,0,2)
 	carry_limit=(26 if role_id==3 else 18)+(GameData.BACKPACKS[backpack_level-1].bonus if backpack_level>0 else 0)
 	if world.castle:carry_limit+=world.castle.pack_bonus()
-	carry_limit+=FortStats.storage_bonus(self)
-	max_health=GameData.class_data(class_id).hp+(40 if ironheart else 0)+FortStats.health_bonus(self)
+	carry_limit+=FortStats.storage_bonus(self)+int(boons.get("space",0))
+	max_health=GameData.class_data(class_id).hp+(40 if ironheart else 0)+FortStats.health_bonus(self)+int(boons.get("health",0))
 	armor=ironheart
 	if backpack_level>0 and (not is_instance_valid(backpack_visual) or backpack_visual.get_meta("tier",0)!=backpack_level):
 		if is_instance_valid(backpack_visual):backpack_visual.queue_free()
@@ -678,4 +709,6 @@ func apply_progression(pack_level:int,items:PackedStringArray,ironheart:bool,rev
 		backpack_visual.set_meta("tier",backpack_level);visual_root.add_child(backpack_visual)
 	if armor and not is_instance_valid(armor_visual):
 		armor_visual=FortArt.asset("armor_ironheart");visual_root.add_child(armor_visual)
+	if is_instance_valid(backpack_visual):backpack_visual.visible=not boons.has("space")
+	if is_instance_valid(armor_visual):armor_visual.visible=not boons.has("guard")
 	equip_weapon(weapon)

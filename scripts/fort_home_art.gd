@@ -2,6 +2,10 @@ extends RefCounted
 ## Furniture stands on the XZ plane, facing +Z. Dimensions also serve the
 ## placement ghost and host collision code, including on a headless host.
 const DIMENSIONS := {
+	"Bench":Vector3(2.2,1.9,1.2),"Smithy":Vector3(2.25,1.66,1.34),
+	"Smelter":Vector3(1.84,2.46,1.65),"Tannery":Vector3(2.18,2.,1.14),
+	"Enchanter":Vector3(1.85,2.,1.34),"Alchemy":Vector3(2.24,2.03,1.23),
+	"Jeweler":Vector3(2.1,1.85,1.22),"Saddlery":Vector3(2.22,1.92,1.3),
 	"Bed":Vector3(2.2,2.85,3.1), "Chair":Vector3(.84,1.47,.86),
 	"Table":Vector3(2.8,1.26,1.38), "Chest":Vector3(1.54,1.08,.86),
 	"Rug":Vector3(3.5,.035,2.5), "Painting":Vector3(2.5,2.5,.26),
@@ -38,7 +42,8 @@ class Taproom:
 static func size(kind:String)->Vector3:
 	return DIMENSIONS.get(kind,Vector3.ZERO)
 
-static func make(kind:String,variant:int=0)->Node3D:
+static func make(kind:String,variant:int=0,rank:int=1)->Node3D:
+	if kind in FortSmith.C.STATIONS:return FortSmith.Wear.station(kind,variant,rank)
 	var root:Node3D=Taproom.new() if kind=="Bar" else Node3D.new()
 	root.name=kind
 	if not DIMENSIONS.has(kind):return root

@@ -114,7 +114,7 @@ func drop(e:Dictionary)->void:
 ## Host: an animal was struck. `by` is the nearest dwarf, taken to be the one who did it.
 func hurt(e:Dictionary)->void:
 	var spec:Dictionary=SPECIES[e.kind]
-	var by:=nearest_dwarf(e.node.position,40.0)
+	var by:=nearest_dwarf(e.node.position,40.0,true)
 	e.threat=by.peer_id if by else -1
 	match str(spec.mind):
 		"skittish","herd","curious":alarm(e,5.0)
@@ -127,11 +127,11 @@ func alarm(e:Dictionary,seconds:float)->void:
 		if other.get("fauna",false) and int(other.get("herd",-1))==int(e.get("herd",-2)) and other.node.position.distance_to(e.node.position)<22.0:
 			other.panic_until=maxf(float(other.get("panic_until",0.0)),world.clock+seconds+rng.randf_range(0,.6));other.threat=e.get("threat",-1)
 
-func nearest_dwarf(at:Vector3,reach:float)->FortPlayer:
+func nearest_dwarf(at:Vector3,reach:float,provoked:=false)->FortPlayer:
 	var best:FortPlayer=null
 	for p in world.players.values():
 		var d:float=p.position.distance_to(at)
-		if p.health>0 and d<reach:best=p;reach=d
+		if p.health>0 and d<reach and (provoked or not p.boons.has("wild")):best=p;reach=d
 	return best
 
 ## Host: one animal's turn. Returns true when this was an animal (so raid logic skips it).

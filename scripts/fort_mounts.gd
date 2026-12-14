@@ -94,8 +94,9 @@ func find_current(p:FortPlayer)->int:
 func speed(p:FortPlayer,dt:float,sprint:bool)->float:
 	if p.is_on_floor():
 		air_jump=true
-		wind=minf(MAX_WIND,wind+dt*1.18)
-	wake=maxf(0.,wake-dt);surge=maxf(0.,surge-dt);burst=maxf(0.,burst-dt)
+		wind=minf(MAX_WIND,wind+dt*1.18*(1.25 if p.boons.has("wild") else 1.))
+	var recovery:=dt*(1.25 if p.boons.has("wild") else 1.)
+	wake=maxf(0.,wake-dt);surge=maxf(0.,surge-recovery);burst=maxf(0.,burst-dt)
 	match p.travel_mode:
 		HORSE:return 1.85
 		HART:return 1.62
@@ -132,8 +133,8 @@ func vertical(p:FortPlayer,dt:float,dir:Vector3,enabled:bool,jump:bool,sprint:bo
 			var height:=p.position.y-FortGround.height(p.position.x,p.position.z)
 			if enabled and (jump or tapped) and wind>.0 and height<24.:
 				if ground:launch(p,dir,9.);p.velocity.y=7.
-				wind=maxf(0.,wind-dt)
-				p.velocity.y=move_toward(p.velocity.y,minf(9.6,(24.-height)*2.),dt*54.)
+				wind=maxf(0.,wind-dt*(.5 if p.boons.has("dragon") else 1.))
+				p.velocity.y=move_toward(p.velocity.y,minf(12. if p.boons.has("dragon") else 9.6,(24.-height)*2.),dt*54.)
 			elif not p.is_on_floor() and p.velocity.y<0.:
 				# Lose height slowly while gliding. A dive trades altitude for speed.
 				var fall:=-12. if sprint and enabled else (-2.15 if dir.length_squared()>.05 else -4.8)

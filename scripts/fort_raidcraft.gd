@@ -111,7 +111,7 @@ func blast(pos:Vector3,radius:float,damage:float,demolish:=false,fire:=false)->v
 			world._damage_defense(id,d.max_hp if demolish and FortPlacement.is_wall(d.kind) else damage)
 	FortCastleFeatures.damage_rooms(world.castle,pos,radius,damage)
 	for p in world.players.values():
-		if p.health>0 and p.position.distance_to(pos)<radius:world._set_health(p.peer_id,p.health-damage*.33)
+		if p.health>0 and p.position.distance_to(pos)<radius:world._set_health(p.peer_id,p.health-damage*.33*((1.-.01*int(p.boons.get("resist",0))) if fire else 1.))
 	if pos.length()<radius:
 		world.damage_fort(damage*.7)
 		if world.fort_health<=0:world.broadcast("recv_end",[false])

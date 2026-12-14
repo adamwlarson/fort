@@ -124,6 +124,9 @@ static func validate(data:Variant)->String:
 		for record in perimeter.segments.values():
 			if not record is Dictionary or not record.has_all(["id","pos","kind","yaw"]):return "Invalid perimeter segment"
 			if not number(record.id) or not record.pos is Vector3 or not record.pos.is_finite() or not number(record.yaw) or record.kind not in ["CastleWall","CastleGate"]:return "Invalid perimeter segment"
+	if not FortSmith.valid(s.get("smith",{})):return "Invalid personal equipment"
+	for key in FortSmith.C.REFINED:
+		if not s.shared.get(key,0) is int or s.shared.get(key,0)<0:return "Invalid forge stock"
 	if not number(s.shared.get("gold",0)) or int(s.shared.get("gold",0))<0:return "Invalid shared gold"
 	if not strings(s.castle.research):return "Invalid research"
 	if not strings(s.castle.get("cleared_scenery",[])) or s.castle.get("cleared_scenery",[]).size()>4096:return "Invalid cleared scenery"
@@ -194,6 +197,7 @@ static func restore(w:FortWorld,data:Dictionary)->void:
 	if int(data.get("schema",FORMAT))<4:taller_storeys(data)
 	w.clock=float(data.clock);w.saved_characters=data.characters.duplicate(true)
 	w.expedition.receive(s.expedition)
+	w.smith.receive(s.get("smith",{}))
 	# Never bury buildings from a pre-terrain checkpoint. This compatibility flag
 	# is saved and sent to peers, so everyone reconstructs the same world.
 	if not s.expedition.has("terrain_enabled"):

@@ -252,12 +252,13 @@ func tick(delta:float)->void:
 		world.broadcast("recv_notice",["WAR BAND / Raiders approaching from the east!"])
 func boss_killed()->void:
 	bosses_defeated+=1;event_revision+=1
+	world.shared["scale"]=int(world.shared.get("scale",0))+5
 	world.shared.iron+=25;world.shared.aether+=12;world.shared.crystal+=10;world.credit_crystals(10)
 	for p in world.players.values():
 		if "Runeblade" not in p.owned_weapons:
 			var owned:PackedStringArray=p.owned_weapons.duplicate();owned.append("Runeblade")
 			world.broadcast("recv_loadout",[p.peer_id,owned,p.weapon,p.loadout_revision+1])
-	world.broadcast("recv_notice",["COLOSSUS DEFEATED / Dawnbreaker unlocked for the crew, plus iron, crystal and aether!"])
+	world.broadcast("recv_notice",["COLOSSUS DEFEATED / Dawnbreaker, Dragonlord patterns and 5 scales for the crew!"])
 	world.broadcast("recv_full",[world.full_state()])
 func simulate(e:Dictionary,delta:float)->bool:
 	if e.kind=="Hexer" and world.clock>=float(e.get("heal_at",0)):

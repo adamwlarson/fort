@@ -11,6 +11,13 @@ void vertex() {
 #ifdef FORT_SKY_TALE
     animate_sky(VERTEX, TIME);
 #endif
+#ifdef FORT_WEAR
+    if (suspended > .5) {
+        float a = TIME * 1.27 + MODEL_MATRIX[3].x;
+        VERTEX.xz = mat2(vec2(cos(a),sin(a)),vec2(-sin(a),cos(a))) * VERTEX.xz;
+        VERTEX.y += sin(a * 1.8) * .071;
+    }
+#endif
     pos = VERTEX;
     paint = OUTPUT_IS_SRGB ? pow(COLOR.rgb, vec3(0.4545)) : COLOR.rgb;
 }
@@ -34,6 +41,12 @@ void fragment(){
     float edge = pow(1.-max(0.,dot(NORMAL,VIEW)),3.);
     vec3 pigment = paint * (0.91 + mottling*.19);
     ALBEDO = pigment * (.84-heat*.62);
+#ifdef FORT_WEAR
+    float mask = step(paint.g*3.1,paint.r)*step(paint.b*2.7,paint.r)*(1.-heat);
+    pigment = mix(pigment, enamel*(.22+paint.r*.94),mask);
+    pigment = mix(pigment,stone_tint,heat*step(paint.r,paint.b));
+    ALBEDO = pigment * (.84-heat*.62);
+#endif
     float sheen = .64+.36*max(NORMAL.y,0.);
     float broad = stone(pos*1.9);
     ALBEDO *= mix(1.,.85+broad*.25,min(1.,building));
@@ -49,6 +62,9 @@ void fragment(){
     EMISSION += windup*vec3(1.,.315,.06)*(.21*edge+.13*paint.r+.44*heat);
 #ifdef FORT_SKY_TALE
     EMISSION += sky_light * (heat*.56 + edge*.26) * radiance;
+#endif
+#ifdef FORT_WEAR
+    EMISSION += stone_tint * temper * (edge*.11 + heat*.33) * (.8+.2*sin(2.3*TIME+pos.y*4.));
 #endif
     EMISSION += heat*vec3(.07,.032,.005)*edge;
 }

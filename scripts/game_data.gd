@@ -1,7 +1,7 @@
 class_name GameData
 extends RefCounted
 
-const VERSION := "45"
+const VERSION := "46"
 const PORT := 24567
 const MAX_PLAYERS := 8
 const MAX_HEARTH := 8
@@ -13,7 +13,7 @@ const MEALS := ["stew","roast","broth","skewers","hotpot","platter"]
 ## The five everyday materials, and (Fort 31) the five found only in one outer biome each.
 const BASIC := ["wood","stone","crystal","iron","aether"]
 const RARE := ["resin","spore","cinder","frost","bloom"]
-const RARE_NAMES := {"resin":"Amber resin","spore":"Glowspore","cinder":"Cinderite","frost":"Frostglass","bloom":"Sunbloom","meat":"Game meat","venison":"Venison","glowcap":"Glowcap flesh","embertail":"Embertail","frostfat":"Frost hare","sunmeat":"Sunhorn cut","stew":"Hunter's stew","roast":"Roast haunch","broth":"Glowcap broth","skewers":"Embertail skewers","hotpot":"Frost hotpot","platter":"Sunhorn platter"}
+const RARE_NAMES := {"scale":"Dragon scale","copper":"Copper","leather":"Leather","mithril":"Mithril","pigment":"Pigment","resin":"Amber resin","spore":"Glowspore","cinder":"Cinderite","frost":"Frostglass","bloom":"Sunbloom","meat":"Game meat","venison":"Venison","glowcap":"Glowcap flesh","embertail":"Embertail","frostfat":"Frost hare","sunmeat":"Sunhorn cut","stew":"Hunter's stew","roast":"Roast haunch","broth":"Glowcap broth","skewers":"Embertail skewers","hotpot":"Frost hotpot","platter":"Sunhorn platter"}
 static func resource_name(kind:String)->String:return RARE_NAMES.get(kind,kind.capitalize())
 ## A stockpile with every material present, so old saves and packets never miss a key.
 static func stock(source:Dictionary={})->Dictionary:

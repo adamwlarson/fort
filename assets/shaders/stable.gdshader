@@ -1,5 +1,6 @@
 shader_type canvas_item;
 uniform vec3 glow : source_color=vec3(.45,1.,.9);
+uniform float forge_light = 0.;
 float noise(vec2 v){
     vec3 a=fract(vec3(v.xyx)*.1031);
     a+=dot(a,a.yzx+33.33);
@@ -30,5 +31,12 @@ void fragment(){
     float seed=noise(floor(cloud));
     float point=length(fract(cloud)-vec2(.27+.46*seed+.11*sin(TIME*.53+seed*24.),.5));
     sky+=glow*step(.66,seed)*(.43+.33*cos(TIME*1.45+seed*45.))*(1.-smoothstep(.0,.047,point));
+    if (forge_light > .001) {
+        vec2 p = uv - vec2(.5,.52);
+        float d = length(p);
+        float ring = abs(d - (.12 + .54 * (1. - forge_light)));
+        float rays = pow(.5+.5*cos(atan(p.y,p.x)*22.+TIME*2.4),6.);
+        sky += forge_light*(.28*glow+.24*vec3(1.,.57,.18))*(exp(-ring*61.)+(.85+.61*rays)*exp(-d*d*6.));
+    }
     COLOR=vec4(sky,1.);
 }

@@ -58,7 +58,7 @@ func work(player_id:int,id:int)->void:
 	if not pending(d) or p.health<=0 or p.mounted_ballista>=0 or p.position.distance_to(d.node.position)>4.65 or not world._allow(player_id,"construction",.65):return
 	if d.kind=="Gatehouse" and foundation(d) and world.gates.occupied(d,true):
 		world.personal(player_id,"Keep clear of the gatehouse piers and arch while building. Work from beside the entrance.");return
-	d.work=minf(d.work_total,d.work+(2.0 if p.role_id==2 else 1.0)*FortBalance.work_multiplier(world.players.size())*world.castle.work_multiplier());d.work_revision+=1
+	d.work=minf(d.work_total,d.work+(2.0 if p.role_id==2 else 1.0)*FortBalance.work_multiplier(world.players.size())*world.castle.work_multiplier()*(1.+int(p.boons.get("work",0))*.01));d.work_revision+=1
 	visual(d)
 	FortStats.award(world,player_id,3)
 	world.broadcast("recv_action",[player_id,"construct",d.node.position])

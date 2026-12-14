@@ -3,6 +3,7 @@ extends CanvasLayer
 
 var stable:=preload("res://scripts/fort_stable.gd").new()
 var journal:=preload("res://scripts/fort_journal.gd").new()
+var outfitter:=preload("res://scripts/fort_outfitter.gd").new()
 var house:=preload("res://scripts/fort_home_menu.gd").new()
 var world: Node3D
 var top:PanelContainer
@@ -214,6 +215,7 @@ func _ready() -> void:
 	journal.world=world;add_child(journal)
 	house.w=world;add_child(house)
 	stable.w=world;add_child(stable)
+	outfitter.w=world;add_child(outfitter)
 
 func icon(parent: Control, kind: String, pos: Vector2, extent := 48.0) -> void:
 	var glyph := FortIcon.new()
@@ -301,6 +303,7 @@ func _process(delta:float)->void:
 		pack.size=Vector2(224,18);pack.clip_text=true
 		boosts.text=FortCooking.summary(p)
 		ribbon_keys.refresh(p)
+		outfitter.guide(p,delta)
 		if not portrait_ready:
 			portrait(p.class_id)
 		ability.visible=not world.menu_open and not world.ended and map.mode!=3

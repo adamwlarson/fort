@@ -60,6 +60,8 @@ static func valid(data:Variant)->bool:
 		if not item.get("style") is int or item.style<0 or item.style>=Sites.STYLES.size():return false
 		if not item.get("slot") is int or item.slot<0 or item.slot>=GameData.MAX_PLAYERS:return false
 		if not item.get("name") is String or item.name.length()>32 or item.has("node") or not item.get("stash") is Dictionary:return false
+		if not item.get("rank",1) is int or item.get("rank",1)<1 or item.get("rank",1)>3:return false
+		if not item.get("saved_timber",false) is bool:return false
 		for r in item.stash:
 			if item.kind!="Chest" or r not in STASH or not item.stash[r] is int or item.stash[r]<0 or item.stash[r]>99:return false
 	for slot in data.beds:
@@ -111,7 +113,7 @@ func install(fid:int,item:Dictionary)->void:
 	if items.has(fid):
 		index_floor(fid,items[fid],false)
 		node=items[fid].node
-		if items[fid].style!=item.style:
+		if items[fid].style!=item.style or items[fid].get("rank",1)!=item.get("rank",1):
 			var old:=node.get_node("Design")
 			node.remove_child(old);old.queue_free()
 	else:
@@ -123,7 +125,7 @@ func install(fid:int,item:Dictionary)->void:
 			var tag:=Visuals.label_3d(words,FortInterface.GOLD,Art.size(kind).y+.19)
 			tag.visibility_range_end=11.;tag.font_size=19;node.add_child(tag)
 	if not node.has_node("Design"):
-		var art:=Art.make(kind,item.style)
+		var art:=Art.make(kind,item.style,item.get("rank",1))
 		art.name="Design";node.add_child(art)
 	node.position=item.pos;node.rotation.y=item.yaw
 	item.node=node;items[fid]=item
@@ -208,6 +210,7 @@ func tick(delta:float)->void:
 func salvage(fid:int)->void:
 	var item:Dictionary=items[fid]
 	var fee:=Sites.expense(item.kind)
+	if item.get("saved_timber",false) and fee.has("wood"):fee.wood=maxi(0,fee.wood-1)
 	for r in fee:w.shared[r]+=fee[r]
 	for r in item.stash:w.shared[r]+=item.stash[r]
 	if beds.get(item.slot,0)==fid:beds.erase(item.slot)
@@ -247,6 +250,8 @@ func place(id:int,data:Dictionary)->void:
 		else:
 			social.removed(fid)
 			item.stash=items[fid].stash.duplicate()
+			for field in ["rank","saved_timber"]:
+				if items[fid].has(field):item[field]=items[fid][field]
 		install(key,item)
 		added.append(key)
 	sync(added)

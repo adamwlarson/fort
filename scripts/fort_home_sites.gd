@@ -4,6 +4,14 @@ extends RefCounted
 ## All recipes and footprint checks run again on the host, including suggested sites.
 const Art:=preload("res://scripts/fort_home_art.gd")
 const BOOK:={
+	"Bench":["Workbench",6,2,"Craft and improve gloves and tools. Place on a floor and press E to work."],
+	"Smithy":["Blacksmith",8,6,"Hammer out helms, breastplates and boots for your crew."],
+	"Smelter":["Smelter",4,8,"Fire stone into copper. Recover the ancient formula to cast mithril."],
+	"Tannery":["Tannery",6,3,"Cure hides from hunts and craft packs for longer journeys."],
+	"Enchanter":["Enchanting table",8,8,"Bind a rune to any piece of gear. Swap it whenever you like."],
+	"Alchemy":["Alchemy lab",6,4,"Brew cordials and pigments to change your colours."],
+	"Jeweler":["Jeweler",5,5,"Cut and set gems for rings and amulets."],
+	"Saddlery":["Saddlery",10,3,"Craft tack for every mount. One harness fits them all."],
 	"Cottage":["Personal cottage",0,0,"A timber home with a made bed, rug, landscape, banner and chest. Set your return point at the bed."],
 	"Tavern":["The Gilded Stag",0,0,"A furnished public house with a staffed bar, fireplace, card table, seats and music. Bring the crew."],
 	"Bed":["Canopy bed",6,0,"Your own place to rest. Set a home here to wake up beside this bed after a rescue."],
@@ -64,8 +72,15 @@ func design(kind:String,pos:Vector3,turn:int)->Array[Dictionary]:
 			plan.edge("WoodGable",x,z,face,1)
 	return plan.entries
 
-func price(kind:String)->Dictionary:
+static func payment(kind:String,builder:bool)->Dictionary:
 	var fee:=expense(kind)
+	if builder:
+		for row in layout(kind):
+			if BOOK[row[0]][1]>0:fee.wood-=1
+	return fee
+
+func price(kind:String,builder:=false)->Dictionary:
+	var fee:=payment(kind,builder)
 	if kind in KITS:
 		for part in design(kind,Vector3.ZERO,0):
 			var cost:=FortPieces.cost(part.kind)
@@ -151,7 +166,7 @@ func inspect(id:int,kind:String,point:Vector3,turn:int,move_id:=0,style:=0)->Dic
 		report.why="Pack away a furnishing first";return report
 	if kind=="Trophy" and (w.wave<1 or w.wave==1 and w.is_night):
 		report.why="Survive the first night to earn this trophy";return report
-	if move_id==0:report.fee=expense(kind)
+	if move_id==0:report.fee=payment(kind,player.boons.has("builder"))
 	var floors:Dictionary={}
 	var parts:Array[Dictionary]=[]
 	if kit:
@@ -189,6 +204,10 @@ func inspect(id:int,kind:String,point:Vector3,turn:int,move_id:=0,style:=0)->Dic
 			report.clearance=survey
 			report.why="Hold E to gather at %d gold marker%s"%[survey.size(),"" if survey.size()==1 else "s"]
 			return report
+	if not move_id and player.boons.has("builder"):
+		for item in report.fittings:
+			if BOOK[item.kind][1]>0:
+				item.saved_timber=true
 	var missing:Dictionary={}
 	for r in report.fee:
 		var deficit:int=report.fee[r]-w.shared.get(r,0)

@@ -96,6 +96,9 @@ func _build_header()->void:
 
 func _build_gear()->void:
 	heading(Vector2(LEFT,96),"Equipment")
+	var forge:=Button.new();forge.text="Gear   /   I";U.action(forge)
+	forge.position=Vector2(173,94);forge.size=Vector2(126,36);page.add_child(forge)
+	forge.pressed.connect(func():close_panel();world.hud.outfitter.open_panel())
 	gear=caption(page,Vector2(LEFT,137),Vector2(307,142),14,U.PAPER)
 	gear.add_theme_constant_override("line_spacing",5)
 	gear.vertical_alignment=VERTICAL_ALIGNMENT_TOP

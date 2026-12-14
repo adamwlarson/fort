@@ -20,7 +20,7 @@ func _ready()->void:
 		["P   /   T","Mounts or cycle travel gear"],
 		["M","Cycle local, regional and world maps"],
 		["N   /   O","Field journal or Hearth & Home"],
-		["Tab","Gear, level and stat points"]])
+		["I   /   Tab","The Great Forge or character sheet"]])
 	section(left,"DEFEND THE HEARTH",[
 		["Left click","Hold to attack or fire"],
 		["Right click","Aim a ranged weapon"],

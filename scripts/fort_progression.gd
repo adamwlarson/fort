@@ -103,6 +103,8 @@ func interact(player_id:int)->bool:
 	if SITES[id].get("village",false):world.roads.rescue(id)
 	var reward:String=SITES[id].reward
 	var received:Dictionary={};var new_items:Array=[]
+	if id==4 and not "Stormstring" in unlocked:new_items.append("Mithril formula")
+	if id in [6,7,8]:new_items.append(FortSmith.C.SETS[[1,2,5][id-6]]+" patterns")
 	if reward=="Supplies":
 		for kind in ["wood","stone","crystal"]:world.shared[kind]=int(world.shared.get(kind,0))+8
 		world.credit_crystals(8)
