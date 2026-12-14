@@ -1,6 +1,6 @@
 [application]
 config/name="Fort"
-config/version="40"
+config/version="41"
 config/description="A solo and eight-player cooperative dwarf survival game"
 run/main_scene="res://scenes/main.tscn"
 config/icon="res://icon.svg"

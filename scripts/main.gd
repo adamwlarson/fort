@@ -797,13 +797,14 @@ func broadcast_world(method:String,args:Array)->void:
 
 func broadcast_snapshot(state:Dictionary,packed:Array[PackedByteArray]=[])->void:
 	var peers:=_connected_ready()
+	if peers.is_empty():return
 	for chunk in packed:
 		for id in peers:deliver_swarm.rpc_id(id,chunk)
 	var swarm:Dictionary=state.enemies
 	var base:=state.duplicate()
 	base.enemies={}
 	var packet:=var_to_bytes(base).compress(FileAccess.COMPRESSION_GZIP)
-	for id in _connected_ready():deliver_snapshot.rpc_id(id,packet)
+	for id in peers:deliver_snapshot.rpc_id(id,packet)
 	var batch:Dictionary={}
 	for enemy_id in swarm:
 		batch[enemy_id]=swarm[enemy_id]

@@ -1,0 +1,24 @@
+fixture,mode,result,pass_lines
+contacts39_test,headless,PASS,27
+expansion41_test,headless,PASS,15
+fort6_test,headless,PASS,33
+hearth40_test,headless,PASS,13
+home40_test,headless,PASS,41
+horde34_test,headless,PASS,15
+navigation21_test,headless,PASS,13
+raid_test,headless,PASS,9
+realms38_test,headless,PASS,43
+save14_test,headless,PASS,29
+save14_edge_test,headless,PASS,13
+terrain30_test,headless,PASS,40
+vale37_test,headless,PASS,19
+crowd41_test,rendered,PASS,68
+expansion41_test,rendered,PASS,19
+formation41_test,rendered,PASS,6
+foliage38_test,rendered,PASS,5
+kiln36_test,rendered,PASS,26
+wilds38_test,rendered,PASS,23
+wilds38_test,headless,PASS,7
+crew_network_driver,"Windows release, local network",PASS,113
+home40_network_driver,"Windows release, local network",PASS,17
+save_network_driver,"Windows release, local network",PASS,46

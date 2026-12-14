@@ -222,6 +222,7 @@ static func restore(w:FortWorld,data:Dictionary)->void:
 		for k in ["windup","slam_at","strike_at","dive_at","fuse_at"]:e[k]=0.0
 		for key in ["vale_cast","vale_alert","vale_at","vale_heading","vale_finish","tailwind_until"]:e.erase(key)
 		e.erase("swing_target");e.think_at=0.0
+		e.erase("pinned_until")
 		e.attack=maxf(2.0,e.attack);e.taunt=-1;e.route_until=0;e.route_points=[]
 		e.node.rotation.y=float(e.get("yaw",0))
 	w.pets.receive(s.pets);w.pets.next_id=data.next_pet

@@ -2,6 +2,11 @@ class_name FortRustscar
 extends RefCounted
 const Wilds:=preload("res://scripts/fort_wilds.gd")
 const ORE:=[Vector3(101,0,7),Vector3(108,0,5),Vector3(105,0,-5),Vector3(116,0,8),Vector3(124,2,8),Vector3(128,2,18),Vector3(125,2,26),Vector3(128,2,-4),Vector3(136,4,7),Vector3(136,4,16),Vector3(136,4,26),Vector3(136,4,-4)]
+# Vertical shelves sit above the terrain height returned for a raid spawn.
+# Keep a capsule width clear of the retaining blocks, ramps and bridge too.
+static func on_terrace(pos:Vector3)->bool:
+	return (pos.x>=118.5 and pos.x<=148. and pos.z>=-14. and pos.z<=30.) or (pos.x>=107. and pos.x<118.5 and absf(pos.z-20.)<=3.)
+
 static func build(world:FortWorld)->void:
 	var root:=Node3D.new();root.name="RustscarQuarry";world.frontier.add_child(root);FortGround.ground(root,0.0,0.0,Vector2(120,7))
 	for shelf in [{"pos":Vector3(126,1,10),"size":Vector3(12,2,36)},{"pos":Vector3(136,2,10),"size":Vector3(8,4,36)}]:

@@ -46,8 +46,8 @@ var last_view:=Vector3.INF
 var pending:Array[Vector3]=[]
 var live:Dictionary={}
 
-static func populate(parent:Node3D,w:FortWorld,near_edge:float,far_edge:float,seed_number:int,district:String)->void:
-	if DisplayServer.get_name()=="headless":return
+static func populate(parent:Node3D,w:FortWorld,near_edge:float,far_edge:float,seed_number:int,district:String,staged:=false)->FortFoliage:
+	if DisplayServer.get_name()=="headless":return null
 	clump_mesh()
 	var flora:=FortFoliage.new()
 	flora.name="LivingGroundcover"
@@ -57,9 +57,10 @@ static func populate(parent:Node3D,w:FortWorld,near_edge:float,far_edge:float,se
 	flora.seed_value=seed_number
 	flora.biome=district
 	parent.add_child(flora)
-	flora._prepare()
+	flora._prepare(staged)
+	return flora
 
-func _prepare()->void:
+func _prepare(staged:=false)->void:
 	rng.seed=seed_value
 	if biome in ["AMBERWOOD","CINDER WASTES"]:tint=Color("#ac914d");plant="dry_sedge"
 	elif biome in ["frost","GLACIER REACH"]:tint=Color("#9daeb0");plant="frost_shrub"
@@ -73,7 +74,16 @@ func _prepare()->void:
 		for z in range(-extent,extent):
 			var center:=Vector3((x+.5)*TILE,0,(z+.5)*TILE)
 			if center.length()>outer+17 or center.length()<inner-17:continue
-			_plant(center)
+			pending.push_front(center)
+	if not staged:finish_band()
+
+func plant_next()->bool:
+	if pending.is_empty():return false
+	_plant(pending.pop_back())
+	return not pending.is_empty()
+
+func finish_band()->void:
+	while not pending.is_empty():_plant(pending.pop_back())
 
 func _process(_delta:float)->void:
 	var eye:=get_viewport().get_camera_3d()

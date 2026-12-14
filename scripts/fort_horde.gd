@@ -24,6 +24,7 @@ const HEARTH_POINT:=Vector3(0,FortCastle.BASE,0)
 
 var world:FortWorld
 var field:FortField
+var heroes:Array=[]
 var buckets:Dictionary={}
 var buckets_at:=0.0
 var fx_at:=0.0
@@ -39,6 +40,7 @@ func _init(owner_world:FortWorld)->void:
 ## Host, every frame, before the raiders move.
 func tick(raid:bool,delta:float)->void:
 	now+=delta
+	heroes=world.players.values()
 	# Raiders left over at dawn (or put there by a test) still need a dwarf to chase.
 	raid=raid or busy>0;busy=0
 	field.tick(1500 if raid else 2500,raid,delta)
@@ -79,7 +81,7 @@ func _think(id:int,e:Dictionary,body:CharacterBody3D)->void:
 	if int(e.get("act",MOVE))==WALL and e.get("rammed",false) and world.clock<float(e.wall_until):return
 	var pos:=body.position
 	var prey:FortPlayer=null;var gap:=INF
-	for p in world.players.values():
+	for p:FortPlayer in heroes:
 		if p.health<=0:continue
 		var dx:float=p.position.x-pos.x;var dz:float=p.position.z-pos.z
 		var d:=dx*dx+dz*dz
@@ -260,6 +262,11 @@ func _move(e:Dictionary,body:CharacterBody3D,direction:Vector3,delta:float,pace:
 	var speed:float=(float(e.speed) if pace<0.0 else pace)*(.45 if float(e.slow)>0.0 else 1.0)
 	if e.has("tailwind_until") and world.clock<e.tailwind_until:speed*=FortRaidcraft.Vale.TAILWIND
 	var pos:=body.position
+	# A capsule already pressed against an immovable face cannot advance until
+	# its heading or the obstacle changes. Recheck within 80 ms even on a
+	# stationary wall. Knockback, stairs and changes to the fort wake it now.
+	if now<float(e.get("pinned_until",0.0)) and e.pin_at==pos and e.pin_dir==direction and e.pin_revision==world.navigation_revision:
+		return
 	var ix:=floori(pos.x)+field.half;var iz:=floori(pos.z)+field.half
 	if e.get("grid",false) and ix>0 and iz>0 and ix<field.size-1 and iz<field.size-1 and field.open[ix+iz*field.size]==1:
 		# Open ground: no collisions to resolve, only the land to stand on.
@@ -276,13 +283,21 @@ func _move(e:Dictionary,body:CharacterBody3D,direction:Vector3,delta:float,pace:
 		FortGround.walk(body)
 		var gone_x:=body.position.x-pos.x;var gone_z:=body.position.z-pos.z
 		var wanted:=speed*delta*.6
-		e.bumped=gone_x*gone_x+gone_z*gone_z<wanted*wanted;e.physical=true
-	if direction.x!=0.0 or direction.z!=0.0:body.rotation.y=lerp_angle(body.rotation.y,atan2(direction.x,direction.z),delta*8)
+		var advanced:=gone_x*gone_x+gone_z*gone_z
+		e.bumped=advanced<wanted*wanted;e.physical=true
+		if advanced<.000001 and absf(pos.y-body.position.y)<.001 and not e.get("climbing",false) and FortGround.standing(body):
+			e.pin_at=body.position;e.pin_dir=direction;e.pin_revision=world.navigation_revision
+			e.pinned_until=now+.08
+	if direction.x!=0.0 or direction.z!=0.0:
+		var yaw:=atan2(direction.x,direction.z)
+		if absf(angle_difference(body.rotation.y,yaw))>.002:body.rotation.y=lerp_angle(body.rotation.y,yaw,delta*8)
 	e.moving=speed>.05 and direction!=Vector3.ZERO
 
 func _face(body:CharacterBody3D,point:Vector3)->void:
 	var dx:=point.x-body.position.x;var dz:=point.z-body.position.z
-	if dx*dx+dz*dz>.01:body.rotation.y=lerp_angle(body.rotation.y,atan2(dx,dz),.2)
+	if dx*dx+dz*dz>.01:
+		var yaw:=atan2(dx,dz)
+		if absf(angle_difference(body.rotation.y,yaw))>.002:body.rotation.y=lerp_angle(body.rotation.y,yaw,.2)
 
 # The attack timer already travels in each swarm packet. Its first .35s drive
 # the attack pose. Damage only lands if the original target is still in reach.

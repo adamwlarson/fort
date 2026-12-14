@@ -103,6 +103,8 @@ var focus_ring: MeshInstance3D
 var focus_label: Label3D
 var readability:FortReadability
 ## Frame-time accounting for tests/perf34_probe.gd: microseconds per section while `profiling`.
+const Crowd=preload("res://scripts/fort_crowd.gd")
+var crowd:=Crowd.new()
 var profiling:=false
 var perf:Dictionary={}
 func _lap(key:String,since:int)->int:
@@ -513,6 +515,7 @@ func _process(delta:float) -> void:
 	lap=_lap("scene",lap)
 	_animate_enemies(delta)
 	raiders.visual_tick()
+	if ended or not multiplayer.is_server():crowd.draw()
 	lap=_lap("animate",lap)
 	if ended:return
 	pets.tick(delta)
@@ -539,12 +542,15 @@ func _process(delta:float) -> void:
 			delayed_hits.erase(hit)
 			_resolve_hit(hit.id,hit.direction,hit.get("weapon","Axe"))
 	if phase_time<=0:_advance_phase()
-	if ended:return
+	if ended:
+		crowd.draw();return
 	if is_night:
 		director.tick(delta)
 	lap=_lap("host",lap)
 	_simulate_enemies(delta)
 	lap=_lap("enemies",lap)
+	crowd.draw()
+	lap=_lap("crowd",lap)
 	defense_timer-=delta
 	if defense_timer<=0:
 		defense_timer=0.1;defense_phase=(defense_phase+1)%8
@@ -567,7 +573,7 @@ func _process(delta:float) -> void:
 	snapshot_timer-=delta
 	if snapshot_timer<=0:
 		snapshot_timer=0.08
-		if get_parent().has_method("broadcast_snapshot"):get_parent().broadcast_snapshot(snapshot(false),enemy_packets())
+		if players.size()>1 and get_parent().has_method("broadcast_snapshot"):get_parent().broadcast_snapshot(snapshot(false),enemy_packets())
 	lap=_lap("snapshot",lap)
 
 func _update_lighting(delta:float)->void:
@@ -1361,13 +1367,23 @@ func _spawn_enemy(requested_kind:="",requested_angle:=INF,elite:="")->bool:
 	if wave>=4 and id%13==0:kind="Bombwing";pos.y=5.8
 	if not requested_kind.is_empty():
 		kind=requested_kind;pos.y=5.8 if kind=="Bombwing" else (3.8 if kind=="Ashwing" else 0.0)
+	var ground_raid:=hearth_level>=2 and pos.y==0.
+	if ground_raid and FortRustscar.on_terrace(pos):
+		# The tier-three ring crosses solid rock. Spread these arrivals along
+		# the same advertised flank, at the same distance, without changing RNG.
+		var center:=FortSiegeIndicators.sector(pos)*PI/2
+		for i in 33:
+			var alternate:=center+((id*13+i*7)%33-16)*.047
+			pos.x=sin(alternate)*spawn_radius;pos.z=cos(alternate)*spawn_radius
+			if not FortRustscar.on_terrace(pos):break
+			if i==32:return false
 	if hearth_level>=2 and expedition.terrain_enabled and FortTerrain.reserved(pos,expedition.seed_value,4):
 		# Search inside the signalled arc. Never rotate a blocked spawn into another lane.
 		var center:=FortSiegeIndicators.sector(pos)*PI/2
 		for i in 33:
 			var alternate:=center+(i-16)*.047
 			pos.x=sin(alternate)*spawn_radius;pos.z=cos(alternate)*spawn_radius
-			if not FortTerrain.reserved(pos,expedition.seed_value,4):break
+			if not FortTerrain.reserved(pos,expedition.seed_value,4) and not (ground_raid and FortRustscar.on_terrace(pos)):break
 			if i==32:return false
 	pos.y+=FortGround.height(pos.x,pos.z)
 	var hp:float=(135+wave*10 if kind=="Brute" else (40+wave*5 if kind=="Ashwing" else 55+wave*6))*(1.0+(hearth_level-1)*0.05)
@@ -1494,6 +1510,7 @@ func recv_enemy(id:int,kind:String,pos:Vector3,hp:float,camp:=-1,elite:="")->voi
 	var rig:=FortPlayer.find_animation(visual)
 	if rig:rig.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	enemies[id].merge({"big":kind in ["Colossus","Chieftain"] or kind in FortEncounters.DRAGONS,"rigged":rig!=null,"anim":rig,"stride":1 if rig else 0,"pose":-1,"pose_at":0.0})
+	crowd.bind(enemy_root,enemies[id])
 
 ## Enemies by eight-metre cell, rebuilt at most once a frame when something asks who is near.
 var enemy_cells:Dictionary={}
@@ -1529,45 +1546,56 @@ func _nearest_enemy(pos:Vector3,radius:float)->int:
 		if distance<radius:nearest=int(id);radius=distance
 	return nearest
 
+const SPECIAL_RAIDERS:={"Briarhart":true,"Gloamwing":true,"Cinderlobber":true,"Bombwing":true,"FireArcher":true,"Sapper":true}
 func _simulate_enemies(delta:float)->void:
 	horde.tick(is_night,delta)
+	var open_sky:Dictionary={}
 	for id in enemies.keys():
 		if not enemies.has(id):continue
 		var e:Dictionary=enemies[id]
 		var body:CharacterBody3D=e.node
-		e.attack=maxf(0,e.attack-delta)
-		e.stun=maxf(0,e.stun-delta)
-		e.slow=maxf(0,float(e.get("slow",0))-delta)
-		var impulse:Vector3=e.get("impulse",Vector3.ZERO)
-		if impulse.length()>.2:
-			body.move_and_collide(impulse*delta);e.impulse=impulse.move_toward(Vector3.ZERO,14*delta)
+		if e.attack>0.:e.attack=maxf(0,e.attack-delta)
+		if e.stun>0.:e.stun=maxf(0,e.stun-delta)
+		if e.slow>0.:e.slow=maxf(0,e.slow-delta)
+		if e.has("impulse"):
+			var impulse:Vector3=e.impulse
+			if impulse.length_squared()>.04:
+				body.move_and_collide(impulse*delta);e.impulse=impulse.move_toward(Vector3.ZERO,14*delta)
+			else:e.erase("impulse")
 		if e.stun>0:
 			if e.has("vale_cast"):FortRaidcraft.Vale.interrupt(self,int(id),e)
 			e.erase("swing_target")
 			e.moving=false
 			if FortEncounters.is_wild(int(e.get("camp",-1))):e.windup=0
 			continue
-		if wildlife.simulate(e,delta):continue
-		if expedition.simulate(e,delta):continue
-		if encounters.simulate(e,delta):continue
-		if raiders.simulate(int(id),e,delta):continue
-		if int(e.get("camp",-1))>=0:
-			_simulate_guard(e,delta)
-			continue
-		if e.kind=="Ashwing":
-			_simulate_ashwing(e,delta)
-			continue
+		# Common raiders have no wildlife, encounter or boss state machine.
+		if e.has("fauna"):
+			wildlife.simulate(e,delta);continue
+		var kind:String=e.kind
+		if kind=="Colossus" or kind=="Hexer":
+			if expedition.simulate(e,delta):continue
+		if FortEncounters.is_wild(e.camp):
+			encounters.simulate(e,delta);continue
+		if kind in SPECIAL_RAIDERS and raiders.simulate(int(id),e,delta):continue
+		if e.camp>=0:
+			_simulate_guard(e,delta);continue
+		if kind=="Ashwing":
+			_simulate_ashwing(e,delta,open_sky);continue
 		horde.simulate(int(id),e,delta)
 		if ended:return
 
-func _simulate_ashwing(e:Dictionary,delta:float)->void:
+func _simulate_ashwing(e:Dictionary,delta:float,open_sky:Dictionary={})->void:
 	var body:CharacterBody3D=e.node
 	var target:=Vector3(0,FortCastle.BASE,0)
 	var ally:FortPlayer=null
-	var nearest:=9.0
-	for p in players.values():
-		var d:=Vector2(p.position.x-body.position.x,p.position.z-body.position.z).length()
-		if p.health>0 and d<nearest and FortHearthGrowth.sky_open(self,p.position):nearest=d;ally=p;target=p.position
+	var nearest:=81.0
+	var at:=body.position
+	for p:FortPlayer in horde.heroes:
+		var dx:=p.position.x-at.x;var dz:=p.position.z-at.z
+		var d:=dx*dx+dz*dz
+		if p.health<=0 or d>=nearest:continue
+		if not open_sky.has(p):open_sky[p]=FortHearthGrowth.sky_open(self,p.position)
+		if open_sky[p]:nearest=d;ally=p;target=p.position
 	var offset:=Vector3(target.x-body.position.x,0,target.z-body.position.z)
 	var reach:=1.5 if ally else 2.6
 	if offset.length()<6 and e.attack<=1.0 and float(e.get("dive_at",0))==0:
@@ -1652,6 +1680,7 @@ func _animate_enemies(delta:float)->void:
 	var camera:=get_viewport().get_camera_3d()
 	var eye:=camera.global_position if camera else Vector3.ZERO
 	var frame:=Engine.get_process_frames()
+	var large_raid:=enemies.size()>=48
 	if kiln.running:
 		kiln.used=0
 		for hero in players.values():
@@ -1668,14 +1697,33 @@ func _animate_enemies(delta:float)->void:
 			if e.moving:
 				var gap:=pos.distance_to(target)
 				body.position=target if gap>6.0 else pos.move_toward(target,maxf(float(e.get("pace",0.0))*delta,gap*blend*.3))
-			body.rotation.y=lerp_angle(body.rotation.y,e.yaw,blend)
+			var facing:=body.rotation.y
+			if absf(angle_difference(facing,e.yaw))>.0001:body.rotation.y=lerp_angle(facing,e.yaw,blend)
 		if e.has("flash_until"):FortFire.restore(e,clock)
-		# Skeletons are moved by hand: every frame up close, less often far off, not at all unseen.
+		# A headless peer still consumes the complete simulation and interpolates
+		# bodies. It has no render surface on which to draw the skeletons.
+		if not kiln.running and e.camp==-1 and e.rigged:continue
+		var pose:=2 if e.attack>0.85 else (1 if e.moving else 0)
+		# A rig with zero stride is already resting outside the camera. It
+		# stays in the scene, including its shadows, without a batch upload.
 		var stride:int=e.stride
+		if stride>0 and e.has("batch_actor"):
+			var plain:=large_raid and not e.has("flash_until") and body.position.y>=FortGround.WATER
+			if e.kind=="Sapper" and (e.get("warning_armed",false) or float(e.get("fuse_at",0.0))>0.):plain=false
+			var actor:Crowd.Actor=e.batch_actor
+			var was_shared:=actor.active
+			# Stagger the return to the original rig on a camera turn. Use
+			# the existing visibility test, never a shorter draw distance.
+			if was_shared and camera and (frame+int(id))%16==0 and not camera.is_position_in_frustum(body.position+Vector3.UP):
+				plain=false
+			if crowd.take(actor,pose,eye.distance_squared_to(body.position),clock,delta,plain):continue
+			# The camera may have crossed the entire formation while this
+			# actor was shared. Resume at its actual phase and refresh cues now.
+			if was_shared:stride=1;e.pose_at=0.
+		# Skeletons are moved by hand: every frame up close, less often far off, not at all unseen.
 		if stride>0 and (frame+int(id))%stride==0:(e.anim as AnimationPlayer).advance(delta*stride)
 		# A rigged model only needs telling when what it is doing changes; a few times a second
 		# is enough to notice a finished swing. Hundreds of raiders make every frame count.
-		var pose:=2 if e.attack>0.85 else (1 if e.moving else 0)
 		if pose==2 and e.pose!=2 and e.kind in ["Raider","EmberRunner"] and clock>=float(get_meta("foot_plant",0.0)):
 			var listener:=local_player()
 			if listener and body.position.distance_squared_to(listener.position)<100:
@@ -1746,6 +1794,7 @@ func _damage_enemy(id:int,damage:float,knockback:=Vector3.ZERO,source:="player_d
 func recv_enemy_hit(id:int,hp:float,amount:float)->void:
 	if not enemies.has(id):return
 	enemies[id].hp=hp
+	crowd.release(enemies[id],clock)
 	if not reduced_flash:FortFire.hit(enemies[id],clock)
 	if enemies[id].get("fauna",false):sound.play_at("animal_hurt_large" if FortWildlife.SPECIES[enemies[id].kind].big else "animal_hurt_small",enemies[id].node.position+Vector3.UP*.5,-4.0,float(FortWildlife.SPECIES[enemies[id].kind].pitch))
 	elif randf()<.35:sound.play_at("enemy_hurt",enemies[id].node.position+Vector3.UP,-7.0,.75 if enemies[id].kind in ["Brute","Chieftain","Colossus","Stonebear"] else 1.0)
@@ -1764,6 +1813,7 @@ func recv_enemy_hit(id:int,hp:float,amount:float)->void:
 func recv_enemy_dead(id:int)->void:
 	if not enemies.has(id):return
 	var body:Node3D=enemies[id].node
+	crowd.release(enemies[id],clock)
 	var anim:AnimationPlayer=enemies[id].anim
 	if enemies[id].has("vale_marker"):FortRaidcraft.Vale.clear_marker(enemies[id])
 	kiln.break_mask(self,enemies[id])

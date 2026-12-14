@@ -46,7 +46,15 @@ func _rebuild_ward()->void:
 func _build_ring(level:int)->void:
 	if level>3:world.expedition.build_ring(self,level);return
 	var radius:=112.0 if level==2 else 202.0
-	var grove:=Node3D.new();grove.name="OuterMarchTier%d"%level;add_child(grove)
+	_check_seed()
+	var grove:=waiting_grove
+	if not grove:
+		grove=Node3D.new()
+		add_child(grove)
+	grove.name="OuterMarchTier%d"%level
+	grove.process_mode=Node.PROCESS_MODE_INHERIT
+	grove.show()
+	waiting_grove=null
 	var quarry_ore:=0
 	if level==2:FortRustscar.build(world);FortTerrain.build(world)
 	# Deterministic IDs and positions ensure live upgrades and late joins agree.
@@ -92,34 +100,61 @@ func _build_ring(level:int)->void:
 		for j in 5:
 			var cliff:=FortLandscape.place(grove,"cliff_chunk",pos+Vector3(sin(j*1.25)*25,-0.5,cos(j*1.25)*25),j,0.7 if level==2 else 1.1)
 			Wilds.strata(cliff,1 if level==2 else (2 if pos.z<0 else 3))
-	var rng:=RandomNumberGenerator.new();rng.seed=4100+level
-	var ferns:Array[Transform3D]=[]
-	var flowers:Array[Transform3D]=[]
-	var rubble:Array[Transform3D]=[]
-	var verts:=PackedVector3Array();var colors:=PackedColorArray()
-	for i in 9000:
-		var angle:=rng.randf()*TAU
-		var p:=Vector3(sin(angle),0,cos(angle))*sqrt(rng.randf_range(pow(74 if level==2 else 154,2),pow(152 if level==2 else 240,2)))
-		if FortTerrain.reserved(p,world.expedition.seed_value):continue
-		# Leave broad cardinal travel lanes between the new resource camps.
-		if absf(p.x)<3 or absf(p.z)<3:continue
-		var lush:bool=level==2 and p.x<0
-		if i%13==0:
-			var transform:=Transform3D(Basis(Vector3.UP,angle).scaled(Vector3.ONE*rng.randf_range(0.8,1.4)),p)
-			if lush:ferns.append(transform)
-			elif i%2==0:flowers.append(transform)
-			else:rubble.append(Transform3D(transform.basis.scaled(Vector3.ONE*.3),p))
-		var height:=rng.randf_range(0.18,0.45)
-		for blade in 2:
-			var side:=Vector3(cos(angle+blade*PI/2),0,sin(angle+blade*PI/2))*0.05
-			var color:=Color("#718657") if lush else (Color("#ad9166") if level==2 else Color("#9caebb"))
-			for v in [p-side,p+Vector3(0.07,height,0.03),p+side]:verts.append(v);colors.append(color)
-	FortLandscape.instance_asset(grove,"fern",ferns)
-	FortLandscape.instance_asset(grove,"wildflowers",flowers)
-	FortLandscape.instance_asset(grove,"moss_rock",rubble)
+	dress(grove,level)
 	if level==2:FortForestry.add_edge_woods(world)
-	FortFoliage.populate(grove,world,74 if level==2 else 154,152 if level==2 else 240,1200+level,"frontier" if level==2 else "frost")
-	var grass:=MeshInstance3D.new()
-	var material:=ShaderMaterial.new();material.shader=preload("res://assets/shaders/meadow_grass.gdshader");grass.material_override=material;grove.add_child(grass)
-	FortGround.ground_blades(grass,verts,colors,3)
-	Wilds.settle(grove,world,level)
+	if waiting_grass:
+		waiting_grass.finish_band()
+		waiting_grass=null
+	else:
+		FortFoliage.populate(grove,world,74 if level==2 else 154,152 if level==2 else 240,1200+level,"frontier" if level==2 else "frost")
+	Wilds.settle(grove,world,level,landmarks)
+	landmarks=0
+
+const Meadow=preload("res://scripts/fort_meadow.gd")
+var meadow:Meadow
+var waiting_grass:FortFoliage
+var prepared_level:=0
+var waiting_grove:Node3D
+var landmarks:=0
+var prepared_seed:=-1
+
+func _check_seed()->void:
+	if prepared_seed==world.expedition.seed_value:return
+	if waiting_grove:waiting_grove.queue_free()
+	waiting_grove=null;waiting_grass=null;meadow=null
+	prepared_seed=world.expedition.seed_value
+	prepared_level=0;landmarks=0
+
+# Only terrain data and hidden scenery are staged. Collision and harvestable
+# objects still unlock together. A fast upgrade or a load finishes synchronously.
+func _process(_delta:float)->void:
+	if not world or world.is_night or world.ended or world.clock<1.0:return
+	if built_level>=GameData.MAX_HEARTH:return
+	_check_seed()
+	if prepared_level==built_level+1 and FortGround.upcoming.is_empty():return
+	if FortGround.prepare_next(world):return
+	if not FortGround.headless:
+		if not meadow:meadow=Meadow.new(world,built_level+1)
+		if not meadow.advance(350):return
+		if built_level<=2:
+			if not waiting_grove:
+				waiting_grove=Node3D.new()
+				waiting_grove.hide()
+				waiting_grove.process_mode=Node.PROCESS_MODE_DISABLED
+				add_child(waiting_grove)
+			if landmarks<2:
+				Wilds.settle(waiting_grove,world,built_level+1,landmarks,1)
+				landmarks+=1
+				return
+		if built_level==1:
+			if not waiting_grass:
+				waiting_grass=FortFoliage.populate(waiting_grove,world,74,152,1202,"frontier",true)
+			if waiting_grass.plant_next():return
+	prepared_level=built_level+1
+
+func dress(grove:Node3D,level:int,stream:int=0)->void:
+	if FortGround.headless and level>3:return
+	if not meadow or meadow.level!=level or meadow.seed_value!=world.expedition.seed_value or meadow.start_state!=stream:
+		meadow=Meadow.new(world,level,stream)
+	meadow.install(grove)
+	meadow=null

@@ -8,10 +8,10 @@ const SHADE:=preload("res://assets/shaders/wilds_stone.gdshader")
 static var strata_materials:Dictionary={}
 const WEATHER:=preload("res://assets/shaders/wilds_air.gdshader")
 
-static func settle(grove:Node3D,w:FortWorld,level:int)->void:
+static func settle(grove:Node3D,w:FortWorld,level:int,skip:=0,count:=2)->void:
 	if DisplayServer.get_name()=="headless" or FortArt.exporting:return
 	var first:=(level-2)*2
-	for id in [first,first+1]:
+	for id in range(first+skip,first+mini(skip+count,2)):
 		var anchor:Vector3=Vector3(141.85,4.,10.) if id==0 else FortProgression.SITES[SITES[id]].pos
 		if id!=0:anchor.y=0.
 		var hero:=FortLandscape.place(grove,"kiln_wild_"+NAMES[id],anchor,atan2(-anchor.x,-anchor.z) if id!=0 else -PI*.5)

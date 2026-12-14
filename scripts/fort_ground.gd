@@ -57,6 +57,13 @@ static var weight:=0.0
 static var ward:=73.0
 static var index_cache:Dictionary={}
 static var walkers:Array=[]
+static var prepared:Dictionary={}
+static var upcoming:Array[int]=[]
+static var planning_level:=0
+static var stage:=0
+static var staging:Dictionary={}
+static var preparing:=-1
+
 
 # ---------------------------------------------------------------- queries
 static func flat(a:Vector3,b:Vector3)->float:
@@ -306,6 +313,9 @@ static func _sync_levelled(world:FortWorld)->void:
 		var rect:=Rect2((ci%GRID)*CHUNK-HALF-COARSE,(ci/GRID)*CHUNK-HALF-COARSE,CHUNK+COARSE*2,CHUNK+COARSE*2)
 		if not rect.intersects(area):continue
 		chunk_pads[ci]=null
+		# Changing a foundation invalidates the padded sample on both sides of a seam.
+		if prepared.erase(ci):upcoming.push_front(ci)
+		if preparing==ci:stage=0;staging.clear()
 		if not fine[ci].is_empty():_make_fine(ci)
 		elif not headless:_make_coarse(ci)
 	revision+=1
@@ -362,6 +372,7 @@ static func build(world:FortWorld)->void:
 	for level in range(4,9):tints.append(world.expedition.biome(level).color)
 	material.set_shader_parameter("ring_color",tints)
 	material.set_shader_parameter("ring_kind",PackedInt32Array(world.expedition.order))
+	_reset_preparation()
 	fine.clear();nodes.clear();chunk_pads.clear()
 	for i in GRID*GRID:fine.append(PackedFloat32Array());nodes.append({});chunk_pads.append(null)
 	_collect(world)
@@ -385,23 +396,64 @@ static func _noise(noise_seed:int,frequency:float,octaves:int,ridged:bool)->Fast
 	noise.fractal_octaves=octaves;noise.fractal_gain=.48;noise.fractal_lacunarity=2.1
 	return noise
 
+static func _reset_preparation()->void:
+	prepared.clear();upcoming.clear();planning_level=0
+	staging={};preparing=-1;stage=0
+
+static func _inside(ci:int,radius:float)->bool:
+	var cx:=((ci%GRID)+.5)*CHUNK-HALF
+	var cz:=((ci/GRID)+.5)*CHUNK-HALF
+	return Vector2(maxf(absf(cx)-CHUNK*.5,0.0),maxf(absf(cz)-CHUNK*.5,0.0)).length()<radius
+
+# Prepare exactly one step at a time. Keep the old mesh, terrain queries and
+# collision active until the authoritative level change. Save loading and rapid
+# upgrades can still build any missing chunk through the synchronous path.
+static func prepare_next(world:FortWorld)->bool:
+	if world.hearth_level>=GameData.MAX_HEARTH or built_world!=world.get_instance_id():return false
+	if planning_level!=world.hearth_level:
+		_reset_preparation()
+		planning_level=world.hearth_level
+		var radius:=world.frontier_radius()+(80. if planning_level!=2 else 90.)+34.
+		for ci in GRID*GRID:
+			if fine[ci].is_empty() and _inside(ci,radius):upcoming.append(ci)
+	if upcoming.is_empty():return false
+	var ci:=upcoming.back() as int
+	preparing=ci
+	if stage<4:
+		var part:=_sample(ci,FINE,FN,stage,staging.get("samples",[]))
+		staging.samples=part
+		stage+=1
+		return true
+	var sample:Array=staging.samples
+	if stage==4 and not headless:
+		staging.mesh=_mesh(sample[0],sample[1],FINE,FN,2.5)
+		stage+=1;return true
+	if not headless:staging.water=_water(sample[0],FINE,FN)
+	staging.core=_core(sample[0])
+	prepared[ci]=staging;upcoming.pop_back()
+	staging={};stage=0;preparing=-1
+	return true
+
 static func _grow(world:FortWorld)->void:
 	fine_radius=_wanted(world)
 	for ci in GRID*GRID:
 		if not fine[ci].is_empty():continue
-		var cx:=((ci%GRID)+.5)*CHUNK-HALF;var cz:=((ci/GRID)+.5)*CHUNK-HALF
-		if Vector2(maxf(absf(cx)-CHUNK*.5,0.0),maxf(absf(cz)-CHUNK*.5,0.0)).length()<fine_radius:_make_fine(ci)
+		if _inside(ci,fine_radius):_make_fine(ci)
+	_reset_preparation()
 	revision+=1
 
 ## Heights on an (n+3)² lattice: the chunk plus one cell all round, so normals match across seams.
-static func _sample(ci:int,cell:float,n:int)->Array:
+static func _sample(ci:int,cell:float,n:int,quarter:=-1,previous:Array=[])->Array:
 	var side:=n+3
-	var heights:=PackedFloat32Array();heights.resize(side*side)
-	var weights:=PackedFloat32Array();weights.resize(side*side)
+	var heights:PackedFloat32Array=previous[0] if previous else PackedFloat32Array()
+	var weights:PackedFloat32Array=previous[1] if previous else PackedFloat32Array()
+	if not previous:heights.resize(side*side);weights.resize(side*side)
 	var x0:=(ci%GRID)*CHUNK-HALF-cell;var z0:=(ci/GRID)*CHUNK-HALF-cell
 	var list:=_pads_for(ci);var padded:=not list.is_empty()
-	var at:=0
-	for j in side:
+	var first:=0 if quarter<0 else side*quarter/4
+	var last:=side if quarter<0 else side*(quarter+1)/4
+	var at:=first*side
+	for j in range(first,last):
 		var z:=z0+j*cell
 		for i in side:
 			var x:=x0+i*cell
@@ -500,13 +552,19 @@ static func _make_coarse(ci:int)->void:
 	var lake:=_lake(ci,"lake_far",_water(sampled[0],COARSE,CN))
 	if lake and not fine[ci].is_empty():lake.visibility_range_begin=FINE_VIEW
 
-static func _make_fine(ci:int)->void:
-	var sampled:=_sample(ci,FINE,FN)
-	var heights:PackedFloat32Array=sampled[0]
+static func _core(heights:PackedFloat32Array)->PackedFloat32Array:
 	var side:=FN+3;var row:=FN+1
 	var core:=PackedFloat32Array();core.resize(row*row)
 	for j in row:
 		for i in row:core[i+j*row]=heights[(i+1)+(j+1)*side]
+	return core
+
+static func _make_fine(ci:int)->void:
+	var cached:Dictionary=prepared.get(ci,{})
+	var sampled:Array=cached.samples if cached else _sample(ci,FINE,FN)
+	var heights:PackedFloat32Array=sampled[0]
+	var row:=FN+1
+	var core:PackedFloat32Array=cached.core if cached else _core(heights)
 	fine[ci]=core
 	# A heightfield is far cheaper for a hundred raiders to walk on than a triangle soup,
 	# and takes the height lattice as it is.
@@ -522,11 +580,11 @@ static func _make_fine(ci:int)->void:
 			if is_instance_valid(walker):walker.add_collision_exception_with(body)
 	((body.get_child(0) as CollisionShape3D).shape as HeightMapShape3D).map_data=core
 	if headless:return
-	var near:=_instance(ci,"near",_mesh(heights,sampled[1],FINE,FN,2.5),true)
+	var near:=_instance(ci,"near",cached.mesh if cached else _mesh(heights,sampled[1],FINE,FN,2.5),true)
 	near.visibility_range_end=FINE_VIEW
 	var far:MeshInstance3D=record.get("far")
 	if is_instance_valid(far):far.visibility_range_begin=FINE_VIEW
-	var lake:=_lake(ci,"lake_near",_water(heights,FINE,FN))
+	var lake:=_lake(ci,"lake_near",cached.water if cached else _water(heights,FINE,FN))
 	if lake:lake.visibility_range_end=FINE_VIEW
 	var far_lake:MeshInstance3D=record.get("lake_far")
 	if is_instance_valid(far_lake):far_lake.visibility_range_begin=FINE_VIEW
@@ -535,7 +593,7 @@ static func _make_fine(ci:int)->void:
 ## sweeping a hundred capsules over terrain every frame costs ten times what a lookup does.
 ## They still collide with walls, props, castle floors and each other's obstacles as before.
 static func exempt(body:CharacterBody3D)->void:
-	walkers=walkers.filter(func(w):return is_instance_valid(w))
+	if walkers.size()%64==63:walkers=walkers.filter(func(w):return is_instance_valid(w))
 	walkers.append(body)
 	for record in nodes:
 		var ground_body:StaticBody3D=record.get("body")
@@ -573,6 +631,7 @@ static func set_ward(radius:float)->void:
 
 static func release(world:FortWorld)->void:
 	if built_world!=world.get_instance_id():return
+	_reset_preparation()
 	built_world=0;seed_value=-1;root=null;grounded.clear();walkers.clear();fine.clear();nodes.clear();chunk_pads.clear();pads.clear();levelled.clear()
 	levelled_key="";resource_count=-1;fine_radius=0.0
 	paved.clear()

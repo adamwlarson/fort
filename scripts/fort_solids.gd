@@ -5,6 +5,9 @@ extends RefCounted
 # Mesh-shaped static collision preserves arches, doorways and irregular rock edges.
 const KEYS := ["kiln_tent", "treasure_chest", "supply_crate", "barrel", "quarry_cart", "ruin_arch", "mine_portal", "cliff_chunk", "moss_rock", "camp_tent", "waystone", "trail_sign", "wrecked_caravan", "beast_den", "bandit_totem", "forgotten_shrine", "ruined_observatory", "dragon_nest", "quarry_crane", "quarry_retaining", "quarry_bridge", "stone_outcrop_a", "stone_outcrop_b", "stone_outcrop_c", "crystal_vein", "iron_ore", "aether_geode", "village_house", "village_well"]
 static var shapes:Dictionary = {}
+# These are the original simplified hulls, cooked once from the imported meshes.
+# Keep the dynamic fallback for new props and for the asset baking tool.
+static var bake_hulls:=false
 const HULLS := ["treasure_chest", "supply_crate", "barrel", "quarry_cart", "cliff_chunk", "moss_rock", "camp_tent", "waystone", "trail_sign", "stone_outcrop_a", "stone_outcrop_b", "stone_outcrop_c", "crystal_vein", "iron_ore", "aether_geode"]
 
 # Radius and clear trunk height in the model's own metres. Wind-blown
@@ -50,6 +53,15 @@ static func vertices(node:Node3D,pose:=Transform3D.IDENTITY)->PackedVector3Array
 
 static func attach(model:Node3D,key:String)->void:
 	if key not in KEYS:return
+	if key=="quarry_retaining":
+		# One solid course per row of five stones. Follow the stagger and
+		# both iron braces without catching a capsule on every bevel or seam.
+		for row in 3:
+			FortArt.box_collider(model,Vector3(5.9,.56,.75),Vector3(.2 if row==1 else 0.,.3+row*.6,0))
+		for x in [-2.8,2.8]:
+			FortArt.box_collider(model,Vector3(.2,1.9,.15),Vector3(x,.9,.45))
+		model.set_meta("solid_asset",key)
+		return
 	if not shapes.has(key):
 		var points:=PackedVector3Array()
 		if key=="kiln_tent":
@@ -61,6 +73,8 @@ static func attach(model:Node3D,key:String)->void:
 			var canvas:=ConvexPolygonShape3D.new()
 			canvas.points=points
 			shapes[key]=canvas
+		elif key in HULLS and not bake_hulls and ResourceLoader.exists("res://assets/collision/"+key+".res"):
+			shapes[key]=load("res://assets/collision/"+key+".res")
 		elif key in HULLS:
 			points=vertices(model)
 			# A single simplified hull keeps hundreds of deposits inexpensive for

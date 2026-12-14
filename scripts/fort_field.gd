@@ -57,6 +57,9 @@ var task:=-1
 var outcome:Dictionary={}
 var lock:=Mutex.new()
 var hunt_at:=0.0
+var last_seeds:=PackedInt32Array()
+var hunt_version:=-1
+var hunt_tolls:Dictionary={}
 var plan_at:=0.0
 var plan_ms:=0.0
 ## The map keeps its own time, fed by the raid loop, so it works when a test holds the world clock still.
@@ -83,6 +86,7 @@ func wanted_half()->int:
 func _resize(new_half:int)->void:
 	finish()
 	half=new_half;size=half*2
+	hunt_version=-1
 	var total:=size*size
 	kind=PackedByteArray();kind.resize(total)
 	built=PackedByteArray();built.resize(total)
@@ -323,7 +327,7 @@ func _launch(hunting:bool)->void:
 				if not stair.is_empty():at=stair[0]-Vector3(0,0,signf(stair[1].z-stair[0].z)*1.4)
 			seeds.append_array(_seeds_near(at,3))
 		if seeds.is_empty():
-			hunt=PackedInt32Array();hunt_next=PackedByteArray();return
+			hunt=PackedInt32Array();hunt_next=PackedByteArray();hunt_version=-1;return
 	else:
 		# Every open cell within reach of the hearth is a place to strike it from.
 		for iz in range(half-4,half+4):
@@ -334,6 +338,11 @@ func _launch(hunting:bool)->void:
 		planned=version;plan_at=now+.25;blocked_since=PackedInt32Array()
 	var tolls:Dictionary={}
 	for i in owner:tolls[i]=toll(int(owner[i]))
+	if hunting:
+		# A stationary crew needs the same flow field until a target, path
+		# or wall cost changes. Never reuse a result from another grid.
+		if hunt_version==version and seeds==last_seeds and hunt_tolls==tolls and not hunt.is_empty():return
+		last_seeds=seeds;hunt_version=version;hunt_tolls=tolls
 	var job:={"hunting":hunting,"size":size,"kind":kind.duplicate(),"built":built.duplicate(),"floor":floor_y.duplicate(),"tolls":tolls,"seeds":seeds,"limit":LEASH+100 if hunting else FAR,"version":version}
 	task=WorkerThreadPool.add_task(_work.bind(job),false,"Fort raid paths")
 
@@ -349,6 +358,7 @@ func _collect()->void:
 
 ## Wait for any plan in flight and drop it. Called before the world goes away.
 func finish()->void:
+	hunt_version=-1
 	if task>=0:WorkerThreadPool.wait_for_task_completion(task);task=-1
 	lock.lock();outcome={};lock.unlock()
 

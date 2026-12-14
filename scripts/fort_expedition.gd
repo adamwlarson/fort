@@ -114,17 +114,40 @@ func region_name(pos:Vector3)->String:
 	if terrain_enabled and world.hearth_level>=2 and FortTerrain.reserved(pos,seed_value):return "Hollowback Ridge / Cavern & Summit"
 	var distance:=Vector2(pos.x,pos.z).length()
 	return FortLandscape.region_name(pos) if distance<=243 else biome(clampi(4+int((distance-243)/80),4,8)).name
-func build_ring(parent:Node3D,level:int)->void:
-	var spec:=biome(level);var outer:=243.0+(level-3)*80;var inner:=outer-80
-	var grove:=Node3D.new();grove.name="BiomeTier%d"%level;parent.add_child(grove)
-	# The biome soil colour is painted by the terrain itself (FortGround), following the hills.
-	var vertices:=PackedVector3Array();var colors:=PackedColorArray()
+# Filter once by radius. A deposit in an earlier ring may have been moved
+# to dry land, so include its actual position in the clearance check.
+func ring_plan(level:int)->Dictionary:
+	var outer:=243.0+(level-3)*80;var inner:=outer-80
+	var positions:=PackedVector3Array()
 	var random:=RandomNumberGenerator.new();random.seed=seed_value+level*91
 	for i in 72:
 		var angle:float=(i+.5)*TAU/72;var position:=Vector3(sin(angle),0,cos(angle))*random.randf_range(inner+12,outer-12)
 		for attempt in 48:
 			if not FortEncounters.reserved(position,level,seed_value):break
 			position=position.rotated(Vector3.UP,.025)
+		positions.append(position)
+	var nearby_points:=positions.duplicate()
+	for r in world.resource_nodes.values():
+		var at:Vector3=r.node.position
+		if Vector2(at.x,at.z).length_squared()>=pow(inner+4.,2):nearby_points.append(at)
+	var transforms:Array[Transform3D]=[]
+	for i in 112:
+		var angle:=i*TAU/112;var point:=Vector3(sin(angle),0,cos(angle))*random.randf_range(inner+10,outer-10)
+		if absf(point.x)<5 or absf(point.z)<5:continue
+		if FortEncounters.reserved(point,level,seed_value):continue
+		var clear:=true
+		for nearby in nearby_points:
+			if nearby.distance_squared_to(point)<36:clear=false;break
+		if clear:transforms.append(Transform3D(Basis(Vector3.UP,angle).scaled(Vector3.ONE*random.randf_range(.8,1.4)),point))
+	return {"positions":positions,"transforms":transforms,"state":random.state}
+
+func build_ring(parent:FortFrontier,level:int)->void:
+	var spec:=biome(level);var outer:=243.0+(level-3)*80;var inner:=outer-80
+	var grove:=Node3D.new();grove.name="BiomeTier%d"%level;parent.add_child(grove)
+	var plan:=ring_plan(level)
+	for i in 72:
+		var angle:float=(i+.5)*TAU/72
+		var position:Vector3=plan.positions[i]
 		var kind:String=spec.resources[i%4]
 		# One node in six is the biome's own material, found nowhere else.
 		if i%6==5:kind=str(spec.rare)
@@ -138,15 +161,7 @@ func build_ring(parent:Node3D,level:int)->void:
 			FortSolids.trunk(node,model,tree)
 		world.resource_nodes[1000+level*100+i]={"kind":kind,"amount":6 if kind in ["crystal","aether"] or kind in GameData.RARE else 12,"node":node,"animation":animator,"respawn":0.0}
 		if kind in GameData.RARE:world.resource_nodes[1000+level*100+i].merge({"capacity":6,"species":GameData.resource_name(kind)})
-	var transforms:Array[Transform3D]=[]
-	for i in 112:
-		var angle:=i*TAU/112;var point:=Vector3(sin(angle),0,cos(angle))*random.randf_range(inner+10,outer-10)
-		if absf(point.x)<5 or absf(point.z)<5:continue
-		if FortEncounters.reserved(point,level,seed_value):continue
-		var clear:=true
-		for r in world.resource_nodes.values():
-			if r.node.position.distance_to(point)<6:clear=false;break
-		if clear:transforms.append(Transform3D(Basis(Vector3.UP,angle).scaled(Vector3.ONE*random.randf_range(.8,1.4)),point))
+	var transforms:Array[Transform3D]=plan.transforms
 	var living_grove:bool=spec.name in ["AMBERWOOD","MYCELIUM HOLLOW"]
 	var batches:Array[MultiMeshInstance3D]=[]
 	if not living_grove:
@@ -173,17 +188,8 @@ func build_ring(parent:Node3D,level:int)->void:
 		else:FortSolids.outcrop(obstacle,spec.rare)
 	realms.populate(world,grove,level,spec.rare)
 	if DisplayServer.get_name()=="headless":return
-	var rubble:Array[Transform3D]=[]
-	for i in 14000:
-		var angle:=random.randf()*TAU;var point:=Vector3(sin(angle),0,cos(angle))*sqrt(random.randf_range(inner*inner,outer*outer))
-		if absf(point.x)<3.5 or absf(point.z)<3.5:continue
-		if i%45==0:rubble.append(Transform3D(Basis(Vector3.UP,angle).scaled(Vector3.ONE*random.randf_range(.18,.65)),point))
-		var side:=Vector3(cos(angle),0,sin(angle))*.09;var color:Color=spec.color.lightened(random.randf_range(.05,.25))
-		for vertex in [point-side+Vector3.UP*.03,point+Vector3.UP*random.randf_range(.25,.65),point+side+Vector3.UP*.03]:vertices.append(vertex);colors.append(color)
-	FortLandscape.instance_asset(grove,"moss_rock",rubble)
+	parent.dress(grove,level,plan.state)
 	FortFoliage.populate(grove,world,inner+2,outer-2,seed_value+level*121,spec.name)
-	var grass:=MeshInstance3D.new();var grass_mat:=ShaderMaterial.new();grass_mat.shader=preload("res://assets/shaders/meadow_grass.gdshader");grass.material_override=grass_mat;grove.add_child(grass)
-	FortGround.ground_blades(grass,vertices,colors,3)
 	for i in 4:
 		var point:=Vector3(sin(i*PI/2),0,cos(i*PI/2))*(inner+40)
 		var label:=Visuals.label_3d(spec.name+" / HEARTH %d"%level,Color("#e2cf9c"),4);label.position+=FortGround.on(point);label.visibility_range_end=70;grove.add_child(label)
