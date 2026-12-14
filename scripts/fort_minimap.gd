@@ -242,6 +242,11 @@ func _draw()->void:
 	for patch in resources:draw_circle(patch.pos,2.6,GameData.resource_color(patch.kind).darkened(.15))
 	for pos in sites:diamond(pos,FortInterface.GOLD)
 	if world.vaults:
+		var lift:=point(world.vaults.deep.shaft)
+		if inside(lift,10):
+			draw_circle(lift,8.,FortInterface.INK)
+			diamond(lift,FortInterface.GOLD)
+			if mode==3:caption(lift+Vector2(0,15),"Underkingdom",FortInterface.GOLD)
 		for index in world.vaults.portals.size():
 			var mark:=point(world.vaults.portals[index])
 			if inside(mark,10):

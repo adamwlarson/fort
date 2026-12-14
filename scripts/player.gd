@@ -379,6 +379,9 @@ func _physics_process(delta: float) -> void:
 	var ride_fov:=3.5*smoothstep(6.,15.,Vector2(velocity.x,velocity.z).length()) if riding else 0.
 	camera.fov=lerpf(camera.fov,56.0 if aiming() else (67.0 if world.vaults.local() else 62.0+ride_fov),1-exp(-8*delta))
 	camera.h_offset=lerpf(camera.h_offset,.85 if GameData.ranged(weapon) or mounted_ballista>=0 else 0.0,1-exp(-8*delta))
+	if world.vaults.local() and world.vaults.s.phase=="rail":
+		velocity=Vector3.ZERO
+		return
 	var can_act: bool = not world.menu_open and not world.ended and health > 0
 	if not Input.is_action_pressed("attack"):furnish_click=false
 	if can_act:

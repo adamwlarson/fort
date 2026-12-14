@@ -7,6 +7,8 @@ extends Node
 const DIR:="res://assets/audio/"
 ## What each sound the game asks for is made of. Several files means a random pick.
 const FILES:={
+	"deep_choir":["deep_choir"],"deep_kiln":["deep_kiln"],"deep_wheel":["deep_wheel0","deep_wheel1"],
+	"deep_seal0":["deep_seal0"],"deep_seal1":["deep_seal1"],"deep_seal2":["deep_seal2"],"deep_seal3":["deep_seal3"],
 	"oath_bell":["oath_bell"],"oath_thorn":["oath_thorn"],"oath_star":["oath_star"],"oath_united":["oath_united"],
 	"hit":["hit_1","hit_2"],"chop":["chop_1","chop_2"],"mine":["mine_1","mine_2"],"crystal":["crystal_1"],
 	"build":["hammer_1","hammer_2"],"construction":["hammer_1","hammer_2"],"hammer":["hit_2"],"build_done":["build_done_1"],
@@ -138,7 +140,7 @@ func play_at(kind:String,at:Vector3,volume:=-4.0,pitch:=1.0,reach:=62.0)->void:
 	if not _allow(kind):return
 	var player:=AudioStreamPlayer3D.new()
 	player.stream=source;player.bus="SFX";player.unit_size=7.0;player.max_distance=reach
-	player.volume_db=volume+float(GAIN.get(kind,0.0));player.pitch_scale=pitch*randf_range(0.94,1.06)
+	player.volume_db=volume+float(GAIN.get(kind,0.0));player.pitch_scale=pitch if kind.begins_with("deep_seal") else pitch*randf_range(0.94,1.06)
 	player.position=at;add_child(player);player.finished.connect(_release.bind(kind,player));player.play()
 
 ## One of a dwarf's spoken lines, from where they stand. Lines never talk over each other
@@ -191,6 +193,7 @@ func _process(delta:float)->void:
 		if world.ended:music.play("title",-15.0,5.0)
 		elif inside:
 			var track:String=["caldera","canopy","veil"][world.vaults.s.gate]
+			if world.vaults.deep.active():track=FortVaults.D.SONG[world.vaults.s.zone]
 			music.play("night" if world.vaults.s.phase=="boss" else track,-13.,2.4)
 		elif night:music.play("night",-11.0,3.5)
 		else:music.play(world.expedition.tales.weather.score,-15.0,5.0)

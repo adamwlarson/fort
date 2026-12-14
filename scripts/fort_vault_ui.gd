@@ -6,6 +6,12 @@ const U:=preload("res://scripts/fort_interface.gd")
 const Turntable:=preload("res://scripts/fort_turntable.gd")
 const Roads:=preload("res://scripts/fort_roads.gd")
 var v:FortVaults
+var deep:=preload("res://scripts/fort_deep_ui.gd").new()
+var heading:Label
+var category:Label
+var goal:Label
+var reward:Label
+var swap:Button
 var panel:=PanelContainer.new()
 var book:=Control.new()
 var overlay:=Control.new()
@@ -68,12 +74,13 @@ func _ready()->void:
 	panel.theme=U.theme();U.panel(panel,0)
 	book.custom_minimum_size=Vector2(1136,608)
 	panel.add_child(book);add_child(panel);panel.hide()
-	words("The Three Oaths",33,14,423,55,32,U.GOLD,true)
-	line=words("",397,24,558,34,15,U.JADE,false,true)
+	heading=words("The Three Oaths",33,14,423,55,32,U.GOLD,true)
+	line=words("",330,24,408,34,14,U.JADE,false,true)
+	swap=button("The Underkingdom",749,22,206,42,switch_guide,true)
 	button("Close    Esc",972,22,132,42,close)
 	for pos in [Vector2(32,76),Vector2(32,498)]:
 		var rule:=ColorRect.new();rule.position=pos;rule.size=Vector2(1072,1);rule.color=Color("ad884c83");book.add_child(rule)
-	words("D U N G E O N   G A T E S",34,89,255,27,14,U.GOLD)
+	category=words("D U N G E O N   G A T E S",34,89,255,27,14,U.GOLD)
 	for i in 3:
 		var row:=button("",32,128+91*i,268,80,pick.bind(i))
 		rows.append(row)
@@ -83,9 +90,9 @@ func _ready()->void:
 	book.add_child(stage)
 	title=words("",319,103,462,45,26,U.PAPER,true,true)
 	subtitle=words("",319,438,462,34,16,U.GOLD,false,true)
-	words("T H E   O A T H",807,91,285,30,14,U.GOLD)
+	goal=words("T H E   O A T H",807,91,285,30,14,U.GOLD)
 	details=words("",807,126,293,106,16)
-	words("L E G E N D A R Y   R E L I C",807,249,294,28,14,U.GOLD)
+	reward=words("L E G E N D A R Y   R E L I C",807,249,294,28,14,U.GOLD)
 	prize=words("",807,277,300,38,22,U.PAPER,true)
 	bonus=words("",807,316,299,24,16,U.JADE)
 	wear=button("",807,350,293,40,toggle_relic)
@@ -107,11 +114,11 @@ func resize()->void:
 
 func open(index:=-1)->void:
 	if v.w.ended or not v.w.local_player():return
-	if v.s.phase!="idle":index=v.s.gate
+	if v.s.phase!="idle":index=current()
 	elif index<0:index=maxi(0,tracking if tracking>=0 else v.near(v.w.local_player()))
 	v.w.menu_open=true;Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	shade.visible=v.local();panel.show()
-	pick(index)
+	pick(index,true)
 
 func close()->void:
 	if not panel.visible:return
@@ -120,13 +127,28 @@ func close()->void:
 	v.w.menu_open=false
 	if not v.w.ended:Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 
-func pick(i:int)->void:
-	if v.s.phase!="idle" and i!=v.s.gate:return
+func current()->int:return 3 if v.deep.active() else v.s.gate
+
+func switch_guide()->void:
+	if v.s.phase!="idle":return
+	pick(0 if selected==3 else 3,true)
+
+func pick(i:int,change_page:=false)->void:
+	if selected==3 and i!=3 and not change_page:
+		if model:model.queue_free()
+		deep.pick(self,i);return
+	if v.s.phase!="idle" and i!=current():return
+	heading.text="The Underkingdom" if i==3 else "The Three Oaths"
+	swap.text="The Three Oaths" if i==3 else "The Underkingdom"
+	category.text="D E E P   C H A R M S" if i==3 else "D U N G E O N   G A T E S"
+	goal.text="T H E   D E S C E N T" if i==3 else "T H E   O A T H"
+	reward.text="C H A R M   P O W E R" if i==3 else "L E G E N D A R Y   R E L I C"
 	selected=i
-	depth=mini(20,v.ledger.depth[i]+1) if v.s.phase=="idle" else v.s.depth
+	depth=mini(20,(v.deep.bank.level if i==3 else v.ledger.depth[i])+1) if v.s.phase=="idle" else v.s.depth
 	if not view:view=Turntable.create(stage)
 	view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 	if model:model.queue_free()
+	if i==3:deep.pick(self,deep.charm);return
 	model=v.theatre.boss(i);view.add_child(model)
 	var cam:=view.get_camera_3d();cam.size=[10.5,11.9,13.7][i]
 	cam.position=Vector3(0,5.84,21);cam.look_at(Vector3.UP*[3.48,3.61,4.05][i])
@@ -137,17 +159,19 @@ func pick(i:int)->void:
 	refresh()
 
 func adjust(step:int)->void:
-	depth=clampi(depth+step,1,mini(20,v.ledger.depth[selected]+1))
+	depth=clampi(depth+step,1,mini(20,(v.deep.bank.level if selected==3 else v.ledger.depth[selected])+1))
 	refresh()
 
-func toggle_relic()->void:v.send("wear",selected)
+func toggle_relic()->void:
+	if selected==3:v.send("charm",deep.charm)
+	else:v.send("wear",selected)
 func withdraw()->void:v.send("leave")
 
 func activate()->void:
 	if action.disabled or not action.visible:return
 	var id:=multiplayer.get_unique_id()
 	if v.s.phase=="idle":
-		if v.near(v.w.local_player())==selected:v.send("call",selected,depth)
+		if v.near(v.w.local_player())==selected:v.send("delve" if selected==3 else "call",selected,depth)
 		else:
 			tracking=-1 if tracking==selected else selected
 			close()
@@ -169,7 +193,7 @@ func changed()->void:
 			hp=-1.
 		v.w.hud.visible=not playing;v.w.readability.visible=not playing
 	if panel.visible:
-		if v.s.phase!="idle" and selected!=v.s.gate:pick(v.s.gate)
+		if v.s.phase!="idle" and selected!=current():pick(current(),true)
 		else:refresh()
 
 func clock(sec:float)->String:
@@ -179,6 +203,8 @@ func clock(sec:float)->String:
 func refresh()->void:
 	var p:=v.w.local_player()
 	if not p or selected<0:return
+	swap.visible=v.s.phase=="idle"
+	if selected==3:deep.refresh(self,p);return
 	var s:=v.s
 	var i:=selected
 	var id:=p.peer_id
@@ -228,6 +254,9 @@ func refresh()->void:
 		else:
 			action.text="Resume"
 			counter.text="Leaving forfeits your reward." if playing else "The party will return after the run."
+	resize_action()
+
+func resize_action()->void:
 	action.position.x=928 if leave.visible else 806
 	action.custom_minimum_size.x=174 if leave.visible else 296
 	action.size.x=action.custom_minimum_size.x
@@ -237,7 +266,7 @@ func _process(dt:float)->void:
 	if v.w.ended and panel.visible:close()
 	if panel.visible:
 		model.rotation.y=sin(now*.72)*.47
-		v.theatre.pose(model,selected,now,0.,0.)
+		v.theatre.pose(model,deep.view_index(deep.charm) if selected==3 else selected,now,0.,0.)
 		if timer<=0.:refresh();timer=.17
 	if playing and v.w.local_player():
 		var value:=v.w.local_player().health
@@ -273,6 +302,9 @@ func radar(p:FortPlayer)->void:
 		var pos:=center+B.flat(who.position).rotated(p.look_yaw)*4.
 		if who==p:overlay.draw_colored_polygon(PackedVector2Array([pos+Vector2(0,-8),pos+Vector2(6,5),pos+Vector2(0,2),pos+Vector2(-6,5)]),Color.WHITE)
 		else:overlay.draw_circle(pos,4.,U.JADE if who.health>0 else Color.TOMATO)
+	if v.deep.active():
+		for j:int in v.s.broken:
+			overlay.draw_circle(center+FortVaults.D.split(j).rotated(p.look_yaw)*4.,10.8,Color("cc4f337e"))
 	if v.s.phase=="boss":overlay.draw_circle(center+v.s.center.rotated(p.look_yaw)*4.,8.,Color("ff6463"))
 	if v.s.get("finale",false):
 		var refuge:Vector2=center+v.s.haven.rotated(p.look_yaw)*4.
@@ -295,15 +327,19 @@ func draw_hud()->void:
 		if v.w.local_build_mode or v.w.hud.house.tool.kind!="":return
 		var message:=""
 		if s.phase=="rally":
-			message="%s   ·   %s   /   L   %s"%[B.ROOMS[s.gate],clock(s.until-v.elapsed),"Ready" if p.peer_id in s.crew else "Join"]
+			message="%s   ·   %s   /   L   %s"%["The Underkingdom" if v.deep.active() else B.ROOMS[s.gate],clock(s.until-v.elapsed),"Ready" if p.peer_id in s.crew else "Join"]
 		elif v.running():message="Party inside   ·   Daylight held   /   L"
+		elif tracking==3 and not v.deep.at_lift(p):
+			message="Old lift    ·    "+Roads.bearing(p.position,v.deep.shaft)+"    /    L"
 		elif tracking>=0 and tracking<v.portals.size() and v.near(p)!=tracking:
 			message="%s    ·    %s    /    L"%[B.ROOMS[tracking],Roads.bearing(p.position,v.portals[tracking])]
 		if message!="":
 			ribbon(640,103,474,38,U.JADE);say(message,640,128,16)
 		return
+	if v.deep.active() and v.theatre.deep.transition>0.:
+		overlay.draw_rect(Rect2(0,0,1280,720),Color(.014,.03,.065,.84*smoothstep(0.,.36,v.theatre.deep.transition)))
 	if hurt>0. and not v.w.reduced_flash:overlay.draw_rect(Rect2(0,0,1280,720),Color(1,.13,.04,hurt*.45))
-	var tint:=Color(B.LIGHT[s.gate])
+	var tint:=Color(FortVaults.D.TINT[s.zone] if v.deep.active() else B.LIGHT[s.gate])
 	var me:=p.peer_id
 	var idown:=false
 	for j in s.crew.size():
@@ -316,14 +352,16 @@ func draw_hud()->void:
 		say("%s   ·   %s"%[name_,"DOWN" if member.health<=0 else "%d / %d"%[ceili(member.health),member.max_health]],139,y+20,14)
 		bar(46,y+28,186,7,member.health/member.max_health,U.JADE if id==me else U.GOLD)
 		if member.health<=0:idown=true
-	radar(p)
-	if s.phase=="trial":
+	if v.deep.active():
+		if deep.hud(self,p,tint):return
+	else:radar(p)
+	if s.phase=="trial" and not v.deep.active():
 		ribbon(640,16,628,72,tint)
 		say("Trial %s   ·   "%["I","II"][s.index]+B.TRIALS[s.path[s.index]],640,47,24,tint,true)
 		say(B.ORDERS[s.path[s.index]]+"   /   %d left"%s.foes.size(),640,73)
 	elif s.phase=="boss":
 		ribbon(640,12,651,84,tint)
-		say(B.NAMES[s.gate],640,44,26,tint,true)
+		say(FortVaults.D.RAID[s.zone] if v.deep.active() else B.NAMES[s.gate],640,44,26,tint,true)
 		bar(373,55,534,13,s.life/s.max,Color("d64d50") if not s.get("shield",false) else U.JADE)
 		for x in [549,731]:overlay.draw_line(Vector2(x,52),Vector2(x,70),U.PAPER,2.)
 		var state:="Phase %d   ·   %d / %d"%[s.breaks+1,ceili(s.life),s.max]
@@ -336,6 +374,10 @@ func draw_hud()->void:
 		elif s.united and s.mercy>v.elapsed:state="UNITED   ·   Rare loot secured   ·   +60%% damage   ·   %.1fs"%(s.mercy-v.elapsed)
 		elif s.get("shield",false):state="SHIELDED   ·   Shatter %d wards"%s.foes.size()
 		elif s.mercy>v.elapsed and s.breaks>0:state="STAGGERED   ·   +60%% damage   ·   %.1fs"%(s.mercy-v.elapsed)
+		if v.deep.active():
+			if s.finale:state=state.split("Bonus")[0]+"+35 gold"
+			elif s.united and s.mercy>v.elapsed:state="UNITED   ·   +35 gold at victory   ·   +60% damage"
+			elif s.breaks==0 and v.elapsed<s.mercy:state="Arriving   ·   Prepare for battle"
 		say(state,640,87,14)
 	if s.finale and B.flat(p.position).distance_to(s.haven)>B.CIRCLE:
 		var dir:Vector2=(s.haven-B.flat(p.position)).normalized().rotated(p.look_yaw)

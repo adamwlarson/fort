@@ -4,6 +4,10 @@ const B:=preload("res://scripts/fort_vault_book.gd")
 const STONE:=preload("res://assets/shaders/oath_stone.gdshader")
 const RIFT:=preload("res://assets/shaders/oath_rift.gdshader")
 const WARNING:=preload("res://assets/shaders/oath_warning.gdshader")
+var deep:=preload("res://scripts/fort_deep_scene.gd").new()
+var lake:MeshInstance3D
+var sky:MeshInstance3D
+var arena:MeshInstance3D
 var v:FortVaults
 var entrances:Array[Node3D]=[]
 var hall:Node3D
@@ -35,7 +39,7 @@ var shard: CylinderMesh
 var plane:=PlaneMesh.new()
 
 func _init(game:FortVaults)->void:
-	v=game
+	v=game;add_child(deep);deep.setup(self,v)
 	plane.size=Vector2(35.2,35.2)
 
 func art(key:String)->Node3D:
@@ -43,7 +47,7 @@ func art(key:String)->Node3D:
 	return model if model else Node3D.new()
 
 func boss(i:int)->Node3D:
-	var model:=art(B.SIGIL[i])
+	var model:=art(B.SIGIL[i]) if i<3 else deep.art(["ivara","orrox","keeper"][i-3])
 	var bones:={}
 	for part in model.find_children("*","MeshInstance3D",true,false):
 		bones[String(part.name)]=part
@@ -54,7 +58,7 @@ func boss(i:int)->Node3D:
 func pose(model:Node3D,i:int,t:float,wind:float,impact:float)->void:
 	var bones:Dictionary=model.get_meta("bones")
 	var breath:=sin(t*2.3)
-	var rise:=[.066,.117,.24][i] as float
+	var rise:=[.066,.117,.24,.192,.084,.057][i] as float
 	var bounce:=breath*rise+wind*.29-impact*.41
 	for key:String in bones:
 		var part:Node3D=bones[key]
@@ -122,6 +126,7 @@ func motes(parent:Node3D,color:Color,pos:Vector3,spread:Vector3,count:int)->void
 	parent.add_child(sparks)
 
 func gates()->void:
+	deep.door()
 	while entrances.size()>v.portals.size():entrances.pop_back().queue_free()
 	for i in v.portals.size():
 		if i>=entrances.size():
@@ -150,9 +155,9 @@ func build_hall(p:FortPlayer,i:int)->void:
 	env.ambient_light_color=Color("c5cee9");env.ambient_light_energy=.62
 	env.fog_enabled=true;env.fog_density=.0095;env.fog_light_color=Color(B.DARK[i]).lightened(.11)
 	p.camera.environment=env;p.camera.far=156.
-	FortArt.box_collider(hall,Vector3(36,.55,36),Vector3.DOWN*.275)
+	FortArt.box_collider(hall,Vector3(110,.55,74) if v.deep.active() else Vector3(36,.55,36),Vector3.DOWN*.275)
 	floor_paint=paint(STONE,i,i)
-	surface(hall,plane,Vector3.ZERO,floor_paint)
+	arena=surface(hall,plane,Vector3.ZERO,floor_paint)
 	shelter=Node3D.new();hall.add_child(shelter);shelter.hide()
 	var halo:=PlaneMesh.new();halo.size=Vector2.ONE*B.CIRCLE*2.
 	var sigil:=ShaderMaterial.new();sigil.shader=preload("res://assets/shaders/oath_shelter.gdshader")
@@ -161,12 +166,12 @@ func build_hall(p:FortPlayer,i:int)->void:
 	motes(shelter,Color("73ffcb"),Vector3.UP*.21,Vector3(3.51,.1,3.51),110)
 	var label:=Visuals.label_3d("◆    SHELTER    ◆",Color("a6ffd2"),2.42)
 	label.no_depth_test=true;label.pixel_size=.013;label.visibility_range_end=48.;shelter.add_child(label)
-	var lake:=PlaneMesh.new();lake.size=Vector2(185,185)
-	surface(hall,lake,Vector3.DOWN*3.9,paint(RIFT,i,1))
-	var sky:=SphereMesh.new();sky.radius=91;sky.height=182
-	surface(hall,sky,Vector3.ZERO,paint(RIFT,i,2))
+	var water:=PlaneMesh.new();water.size=Vector2(185,185)
+	lake=surface(hall,water,Vector3.DOWN*3.9,paint(RIFT,i,1))
+	var dome:=SphereMesh.new();dome.radius=91;dome.height=182
+	sky=surface(hall,dome,Vector3.ZERO,paint(RIFT,i,2))
 	# Use the same imported meshes on all spokes. Leave sight lines above the floor clear.
-	for n in 16:
+	for n in (0 if v.deep.active() else 16):
 		var a:float=TAU*(n+.5)/16.
 		var col:=art("pillar%d"%i)
 		col.position=Vector3(sin(a),0,cos(a))*(30.+4.1*(n%2))
@@ -177,10 +182,10 @@ func build_hall(p:FortPlayer,i:int)->void:
 			mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if n%4==0:
 			lights.append(lamp(hall,col.position*.52+Vector3.UP*2.,Color(B.LIGHT[i]),11.,2.2))
-	motes(hall,Color(B.LIGHT[i]),Vector3.UP*1.7,Vector3(21.,2.,21.),460)
-	giant=boss(i);hall.add_child(giant)
+	if not v.deep.active():motes(hall,Color(B.LIGHT[i]),Vector3.UP*1.7,Vector3(21.,2.,21.),460)
+	giant=Node3D.new() if v.deep.active() else boss(i);hall.add_child(giant)
 	skin=ShaderMaterial.new();skin.shader=preload("res://assets/shaders/kiln.gdshader")
-	for part in giant.get_meta("bones").values():part.material_override=skin
+	for part in giant.get_meta("bones",{}).values():part.material_override=skin
 	chime=false;stage_start=v.elapsed
 	var bubble:=SphereMesh.new();bubble.radius=3.78;bubble.height=8.45
 	var m:=StandardMaterial3D.new();m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -190,6 +195,7 @@ func build_hall(p:FortPlayer,i:int)->void:
 	shield.hide();giant.hide()
 	last_fx=-1;last_burst=-1.;previous="";previous_index=-1
 	for door in entrances:door.hide()
+	if deep.lift:deep.lift.hide()
 
 func clear_hall(p:FortPlayer)->void:
 	if p:
@@ -197,6 +203,7 @@ func clear_hall(p:FortPlayer)->void:
 		p.look_yaw=facing.x;p.look_pitch=facing.y
 		p.vault_dash=0.
 	for door in entrances:door.show()
+	deep.drop();lake=null;sky=null;arena=null
 	hall.queue_free();hall=null;giant=null;shield=null
 	previous_env=null;cast.clear();mobs.clear();lights.clear();pillars.clear()
 	floor_paint=null;skin=null;shelter=null;confetti=null
@@ -209,9 +216,11 @@ func change()->void:
 	if not p:return
 	var s:=v.s
 	if not hall:build_hall(p,s.gate)
-	if s.phase!=previous or previous_index!=s.index:
+	var new_stage:bool=v.deep.active() and deep.stage!=s.stage
+	if v.deep.active():deep.change(p)
+	if s.phase!=previous or previous_index!=s.index or new_stage:
 		previous=s.phase;previous_index=s.index;start_at=v.elapsed
-		if s.phase in ["trial","boss"]:
+		if s.phase in ["trial","boss"] and not v.deep.active():
 			p.look_yaw=0.;p.look_pitch=-.146 if s.phase=="boss" else -.317
 			p.set_travel_mode(0)
 			stage_start=v.elapsed
@@ -220,9 +229,12 @@ func change()->void:
 				var a:float=TAU*(n+.5+s.index*.71)/16.
 				pillars[n].position=Vector3(sin(a),0,cos(a))*(30.+4.1*(n%2))
 				pillars[n].rotation.y=a+PI
-		giant.visible=s.phase in ["boss","win","lost"] and s.max>0.
-		if s.phase=="boss":v.w.sound.play(["brute_roar","wings","dragon_roar"][s.gate],-5.)
-		elif s.phase in ["win","feast","passage"]:v.w.sound.play("chest",-5.)
+		if giant:giant.visible=s.phase in ["boss","win","lost","route"] and s.max>0.
+		if s.phase=="boss" and v.deep.active():
+			v.w.sound.play("deep_kiln" if s.zone==3 else "deep_choir",-10.)
+			v.w.sound.play("dragon_roar" if s.zone==3 else "wings",-8.)
+		elif s.phase=="boss":v.w.sound.play(["brute_roar","wings","dragon_roar"][s.gate],-5.)
+		elif s.phase in ["win","feast","passage","route"]:v.w.sound.play("chest",-5.)
 		elif s.phase=="trial":v.w.sound.play("crystal",-9.)
 		elif s.phase=="lost":v.w.sound.play("slam",-8.)
 		if s.phase=="win":
@@ -242,7 +254,7 @@ func show_targets()->void:
 		mobs.clear();kind=new_kind
 	while mobs.size()>foes.size():mobs.pop_back().queue_free()
 	while mobs.size()<foes.size():
-		var mob:=art(kind);mobs.append(mob);hall.add_child(mob)
+		var mob:=deep.art("keeper") if kind in ["brood","keeper"] else art(kind);mobs.append(mob);hall.add_child(mob)
 		var hint:=Visuals.label_3d("",Color("ffe7a2"),3.22 if kind=="ward" else 2.74)
 		hint.name="Hint";hint.pixel_size=.009;hint.visibility_range_end=42.;mob.add_child(hint)
 		if kind=="rune" and mobs.size()==1:
@@ -264,6 +276,14 @@ func show_targets()->void:
 			node.rotation.y=atan2(aim.x,aim.y)
 			label.text="♦ %d"%ceili(foes[n].hp)
 			if kind=="guard":node.position.y=sin(v.elapsed*3.+n)*.18
+			if kind in ["brood","keeper"]:
+				var big:=kind=="keeper"
+				node.scale=Vector3.ONE*(1.5 if big else .724)
+				node.position.y=.19+.19*sin(v.elapsed*4.3+n)
+				if big:label.text="WARDEN  ·  "+label.text
+				for j in 2:
+					var arm:=node.get_node_or_null("Arm%d"%j) as Node3D
+					if arm:arm.rotation.x=.13*sin(v.elapsed*4.+j)-.42*clampf(float(foes[n].strike)-v.elapsed,0.,1.)-(.85 if big and v.s.cast!="" else 0.)
 
 func mark(shapes:Array,i:int,impact:bool)->void:
 	for old in cast:old.queue_free()
@@ -273,7 +293,9 @@ func mark(shapes:Array,i:int,impact:bool)->void:
 		for j in 5:m.set_shader_parameter(["center","axis","radius","hole","reach"][j],shape[j])
 		m.set_shader_parameter("glow",Color(B.LIGHT[i]))
 		m.set_shader_parameter("burst",impact)
-		cast.append(surface(hall,plane,Vector3.UP*.034,m))
+		var wide:bool=v.deep.active() and v.s.room!="raid"
+		if wide:m.set_shader_parameter("limit",64.)
+		cast.append(surface(hall,deep.warning if wide else plane,Vector3.UP*.034,m))
 		if impact:
 			var q:Vector2=shape[0]
 			var center:=Vector3(q.x,.02,q.y)
@@ -297,6 +319,7 @@ func animate(dt:float)->void:
 	show_targets()
 	var dwarf:=v.w.local_player()
 	if not dwarf:return
+	if v.deep.active():deep.animate(dt,dwarf)
 	floor_paint.set_shader_parameter("hero",B.flat(dwarf.position))
 	floor_paint.set_shader_parameter("foe",s.center if s.phase=="boss" else Vector2(99,99))
 	floor_paint.set_shader_parameter("ward",1. if s.get("shield",false) else 0.)
@@ -319,9 +342,9 @@ func animate(dt:float)->void:
 	elif not cast.is_empty():mark([],s.gate,false)
 	for node in cast:node.material_override.set_shader_parameter("time",1.-hit if burst else wind)
 	for n in lights.size():lights[n].light_energy=2.1+.44*sin(t*3.+n)+hit*2.5
-	if giant.visible:
-		var entry:=smoothstep(0.,1.1,t-start_at) if s.phase=="boss" else 1.
-		var defeat:=smoothstep(0.,2.4,t-start_at) if s.phase=="win" else 0.
+	if giant and giant.visible:
+		var entry:=smoothstep(0.,3.2 if v.deep.active() else 1.1,t-start_at) if s.phase=="boss" else 1.
+		var defeat:=smoothstep(0.,2.4,t-start_at) if s.phase in ["win","route"] else 0.
 		var stunned:bool=s.breaks>0 and t<s.mercy
 		reaction=maxf(0.,reaction-dt*5.)
 		giant.position=Vector3(s.center.x,(entry-1.)*6.-defeat*4.7-.73*float(stunned),s.center.y)
@@ -329,7 +352,13 @@ func animate(dt:float)->void:
 		giant.scale=Vector3.ONE*maxf(.005,1.-defeat*.99)
 		skin.set_shader_parameter("windup",wind*(1.8 if s.finale else .78))
 		skin.set_shader_parameter("fill",.1+reaction*(.11 if v.w.reduced_flash else .47)+defeat*.77)
-		pose(giant,s.gate,t,wind,hit)
+		if v.deep.active():
+			var drop:float=1.-entry
+			giant.position+=Vector3(0,drop*(15. if s.zone==1 else 22.),-drop*14.)
+			giant.rotation.y+=drop*(TAU if s.zone==1 else .4)
+			giant.rotation.x-=drop*.32
+			pose(giant,3 if s.zone==1 else 4,t,wind,hit)
+		else:pose(giant,s.gate,t,wind,hit)
 		shield.visible=s.phase=="boss" and s.get("shield",false)
 		shield.position=giant.position+Vector3.UP*3.61
 

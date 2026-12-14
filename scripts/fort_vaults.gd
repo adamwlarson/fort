@@ -6,6 +6,8 @@ extends RefCounted
 const B:=preload("res://scripts/fort_vault_book.gd")
 const Theatre:=preload("res://scripts/fort_vault_scene.gd")
 const Menu:=preload("res://scripts/fort_vault_ui.gd")
+const D:=preload("res://scripts/fort_deep_book.gd")
+var deep:=preload("res://scripts/fort_deep.gd").new()
 var w:FortWorld
 var theatre:Theatre
 var ui:Menu
@@ -29,6 +31,7 @@ func _init(world:FortWorld)->void:
 	w=world
 
 func setup()->void:
+	deep.v=self;w.add_child(deep)
 	theatre=Theatre.new(self);w.add_child(theatre)
 	ui=Menu.new();ui.v=self;w.add_child(ui)
 	expand()
@@ -38,34 +41,43 @@ func expand()->void:
 	while portals.size()<mini(3,w.hearth_level):
 		var i:=portals.size()
 		var wish:Vector3=B.GATES[i]
-		var pos:=FortGround.on(FortGround.dry(wish))
-		# Pick a flat clearing without displacing trees, earlier buildings or landmarks.
-		for n in 400:
-			var q:=FortGround.on(wish+Vector3(sin(n*2.4),0,cos(n*2.4))*sqrt(n)*1.36)
-			if q.y<FortGround.WATER+.9 or B.flat(q).length()>w.frontier_radius()-6:continue
-			var clear:=true
-			for d in [Vector3.RIGHT,Vector3.FORWARD,Vector3.LEFT,Vector3.BACK]:
-				if absf(FortGround.on(q+d*3.).y-q.y)>1.05:clear=false;break
-			if not clear:continue
-			for r in w.resource_nodes.values():
-				if B.flat(q).distance_squared_to(B.flat(r.node.position))<27.:clear=false;break
-			if not clear:continue
-			for point in FortProgression.SITES:
-				if B.flat(point.pos).distance_squared_to(B.flat(q))<121.:clear=false;break
-			if not clear or w.castle.blocks_resource(q):continue
-			for item in w.home.items.values():
-				if B.flat(q).distance_squared_to(B.flat(item.pos))<49.:clear=false;break
-			if not clear:continue
-			for d in w.defenses.values():
-				if B.flat(q).distance_squared_to(B.flat(d.node.position))<49.:clear=false;break
-			if not clear:continue
-			for k in w.pieces.pieces:
-				if B.flat(q).distance_squared_to(B.flat(FortPieces.place(k)))<49.:clear=false;break
-			if clear:pos=q;break
-		portals.append(pos)
+		portals.append(clearing(wish))
+	if not deep.shaft.is_finite():deep.shaft=clearing(D.SITE)
 	theatre.gates()
 
+func clearing(wish:Vector3)->Vector3:
+	var pos:=FortGround.on(FortGround.dry(wish))
+	# Pick a flat clearing without displacing trees, earlier buildings or landmarks.
+	for n in 400:
+		var q:=FortGround.on(wish+Vector3(sin(n*2.4),0,cos(n*2.4))*sqrt(n)*1.36)
+		if q.y<FortGround.WATER+.9 or B.flat(q).length()>w.frontier_radius()-6:continue
+		var clear:=true
+		for d in [Vector3.RIGHT,Vector3.FORWARD,Vector3.LEFT,Vector3.BACK]:
+			if absf(FortGround.on(q+d*3.).y-q.y)>1.05:clear=false;break
+		if not clear:continue
+		for r in w.resource_nodes.values():
+			if B.flat(q).distance_squared_to(B.flat(r.node.position))<27.:clear=false;break
+		if not clear:continue
+		for point in FortProgression.SITES:
+			if B.flat(point.pos).distance_squared_to(B.flat(q))<121.:clear=false;break
+		if not clear or w.castle.blocks_resource(q):continue
+		if deep.shaft.is_finite() and q.distance_to(deep.shaft)<9.:continue
+		for other in portals:
+			if q.distance_to(other)<9.:clear=false;break
+		if not clear:continue
+		for item in w.home.items.values():
+			if B.flat(q).distance_squared_to(B.flat(item.pos))<49.:clear=false;break
+		if not clear:continue
+		for d in w.defenses.values():
+			if B.flat(q).distance_squared_to(B.flat(d.node.position))<49.:clear=false;break
+		if not clear:continue
+		for k in w.pieces.pieces:
+			if B.flat(q).distance_squared_to(B.flat(FortPieces.place(k)))<49.:clear=false;break
+		if clear:pos=q;break
+	return pos
+
 func obstructs(pos:Vector3,margin:float)->bool:
+	if pos.distance_to(deep.shaft)<3.7+margin:return true
 	for q in portals:
 		if absf(pos.y-q.y)<6. and B.flat(pos).distance_to(B.flat(q))<3.7+margin:return true
 	return false
@@ -76,16 +88,20 @@ func local()->bool:return inside(w.multiplayer.get_unique_id())
 func found(i:int)->bool:return (ledger.found & (1<<i))!=0
 func relic(p:FortPlayer)->int:return int(ledger.active.get(p.class_id,-1))
 func near(p:FortPlayer)->int:
+	if deep.at_lift(p):return 3
 	for i in portals.size():
 		if p.position.distance_to(portals[i])<5.2:return i
 	return -1
 
 func persist()->Dictionary:
-	return {"ledger":ledger.duplicate(true),"portals":portals.duplicate()}
+	return {"deep":deep.bank.duplicate(true),"shaft":deep.shaft,"ledger":ledger.duplicate(true),"portals":portals.duplicate()}
 
 static func valid(data:Variant)->bool:
 	if not data is Dictionary:return false
 	if data.is_empty():return true
+	if data.has("deep") or data.has("shaft"):
+		if not D.valid(data.get("deep")):return false
+		if not data.get("shaft") is Vector3 or not data.shaft.is_finite() or data.shaft.distance_to(D.SITE)>91.:return false
 	if not B.valid(data.get("ledger")) or data.ledger.is_empty():return false
 	if not data.get("portals") is Array or data.portals.size()>3:return false
 	for i in data.portals.size():
@@ -96,6 +112,7 @@ static func valid(data:Variant)->bool:
 func restore(data:Dictionary)->void:
 	if not valid(data):return
 	portals.clear()
+	deep.bank=data.get("deep",D.blank()).duplicate(true);deep.shaft=data.get("shaft",Vector3.INF)
 	if not data.is_empty():
 		ledger=data.ledger.duplicate(true);portals.assign(data.portals)
 	expand()
@@ -121,6 +138,7 @@ func receive(data:Dictionary)->void:
 	if data.revision==revision and data.elapsed<seen_time:return
 	revision=data.revision;elapsed=data.elapsed;seen_time=elapsed
 	s=data.s.duplicate(true);ledger=data.ledger.duplicate(true)
+	deep.bank=data.deep.duplicate(true);deep.shaft=data.shaft
 	portals.assign(data.portals);theatre.gates()
 	switched()
 
@@ -157,18 +175,24 @@ func action(id:int,data:Dictionary)->void:
 		depart(id);return
 	if running():
 		if not inside(id) or p.health<=0:return
+		if deep.active() and data.get("depth") is int:
+			if cmd=="route":deep.choose(id,arg,data.depth);return
+			if cmd=="grab":deep.rail_key(id,arg,data.depth);return
 		if cmd=="bless" and s.phase=="feast" and arg>=0 and arg<3:
 			s.gifts[id]=arg;sync()
 		if cmd=="dodge" and s.phase in ["trial","boss"] and elapsed>=s.evade.get(id,0.):
-			s.evade[id]=elapsed+(1.45 if s.gifts.get(id,-1)==2 else 2.9)
+			s.evade[id]=elapsed+(1.45 if s.gifts.get(id,-1)==2 else 2.9)*(.8 if deep.active() and deep.worn(p)==1 else 1.)
 			last_dodge[id]=elapsed
 			w.broadcast("recv_vault_step",[id])
 		return
+	if cmd=="charm":deep.equip(p,arg);return
 	if cmd=="wear" and arg>=0 and arg<3 and (int(ledger.relics.get(p.class_id,0))&(1<<arg))!=0:
 		if relic(p)==arg:ledger.active.erase(p.class_id)
 		else:ledger.active[p.class_id]=arg
 		sync();return
 	if w.is_night or not eligible(p):return
+	if cmd=="delve" and s.phase=="idle" and data.get("depth") is int:
+		deep.rally(id,data.depth);return
 	if cmd=="call" and s.phase=="idle":
 		if arg<0 or arg>=portals.size() or near(p)!=arg:return
 		var depth:Variant=data.get("depth")
@@ -182,7 +206,7 @@ func action(id:int,data:Dictionary)->void:
 	if cmd=="join" and id not in s.crew:
 		s.crew.append(id);sync()
 	elif cmd=="start" and id==s.lead:
-		if near(p)!=s.gate:w.personal(id,"Return to the gate to open it.");return
+		if near(p)!=(3 if deep.active() else s.gate):w.personal(id,"Return to the gate to open it.");return
 		start()
 
 func dodge(id:int)->void:
@@ -205,6 +229,9 @@ func depart(id:int,disconnect:=false)->void:
 	if s.phase=="rally" and id==s.lead:idle();return
 	if entry.has(id) and not disconnect:home(id)
 	entry.erase(id);s.crew.erase(id)
+	if s.has("votes"):
+		s.votes.erase(id)
+		if s.votes.is_empty() and s.phase=="route":s.next=0.
 	if s.crew.is_empty():idle();return
 	if id==s.lead:s.lead=s.crew[0]
 	sync()
@@ -234,6 +261,7 @@ func start()->void:
 		w.broadcast("recv_health",[id,p.max_health,0.])
 		w.revive_progress.erase(id)
 	w.ready_votes.clear()
+	if deep.active():deep.begin();return
 	trial()
 	move_in()
 
@@ -310,12 +338,13 @@ func advance(dt:float)->void:
 		return
 	var alive:=live()
 	if alive.is_empty() or elapsed>=s.until:finish(false);return
+	if deep.active() and deep.advance(alive,dt):return
 	if s.phase=="passage" or s.phase=="feast":
 		if elapsed>=s.next:
 			if s.phase=="passage":trial();move_in()
 			else:summon()
 		return
-	if s.phase=="trial":
+	if s.phase=="trial" and not deep.active():
 		if s.foes[0].kind=="rune":
 			for id in alive:
 				if B.flat(w.players[id].position).distance_to(s.foes[0].pos)<2.05:
@@ -331,7 +360,7 @@ func advance(dt:float)->void:
 					if f.pos.distance_to(dest)<2.35:
 						harm(target,10.);f.strike=elapsed+1.7
 					else:f.pos=f.pos.move_toward(dest,dt*2.25)
-	else:
+	elif s.phase=="boss":
 		if s.cast=="" and s.foes.is_empty() and elapsed>=s.mercy:
 			var to:Vector2=B.flat(w.players[alive[sequence%alive.size()]].position)-s.center
 			if to.length()>3.1:s.center=(s.center+to.normalized()*dt*(1.68+.29*s.breaks)).limit_length(10.)
@@ -340,6 +369,7 @@ func advance(dt:float)->void:
 		if not id in alive or elapsed>=cannon[id].ends:cannon.erase(id);continue
 		if elapsed<cannon[id].next:continue
 		cannon[id].next=elapsed+.9
+		if s.phase=="trial" and s.foes.is_empty():continue
 		if s.finale or (not s.foes.is_empty() and s.foes[0].kind=="rune"):continue
 		var at:Vector2=s.foes[0].pos if not s.foes.is_empty() else s.center
 		w.broadcast("recv_fx",[B.at(cannon[id].pos,1.),Color("#9eeaff"),"bolt","crossbow",B.at(at,1.2)])
@@ -358,6 +388,7 @@ func harm(id:int,amount:float)->void:
 	w._set_health(id,p.health-amount*scale)
 
 func telegraph(alive:Array)->void:
+	if deep.active():deep.telegraph(alive);return
 	var aim:=B.flat(w.players[alive[sequence%alive.size()]].position)
 	var center:Vector2=s.center
 	var direction:=(aim-center).normalized()
@@ -424,12 +455,13 @@ func last_stand()->void:
 	s.finale=true;s.shield=true;s.mercy=0.
 	s.haven=B.ring(rng.randf_range(0.,TAU),7.7)
 	s.hazards=[B.disc(s.haven,32.,B.CIRCLE)]
-	s.cast=B.LAST[s.gate];s.power=42.
+	s.cast=D.HAVEN[s.zone] if deep.active() else B.LAST[s.gate];s.power=42.
 	s.began=elapsed;s.hit=elapsed+4.6;s.fx+=1
 	s.yaw=atan2(s.haven.x,s.haven.y)
 	sync()
 
 func impact(alive:Array)->void:
+	if deep.active():deep.shatter()
 	for id in alive:
 		for shape in s.hazards:
 			if B.danger(shape,B.flat(w.players[id].position)):harm(id,s.power);break
@@ -445,11 +477,12 @@ func impact(alive:Array)->void:
 	else:combo=0;sequence+=1
 	s.cast="";s.impact=s.hazards;s.hazards=[];s.burst=elapsed
 	s.next=maxf(s.mercy,elapsed+(.32 if combo else (1.2 if s.phase=="trial" else 1.48-.23*s.breaks)))
+	if deep.active() and s.phase=="trial":s.next=elapsed+(1.54 if s.hard else 2.86)
 	sync()
 
 func strike(p:FortPlayer,direction:Vector3,weapon:String,slam:=false)->void:
 	if not inside(p.peer_id) or s.phase not in ["trial","boss"] or s.finale:return
-	if s.phase=="trial" and s.foes[0].kind=="rune":return
+	if s.phase=="trial" and (s.foes.is_empty() or s.foes[0].kind=="rune"):return
 	var specs:Dictionary=GameData.WEAPONS[weapon]
 	var ranged:=GameData.ranged(weapon) and not slam
 	var toward:=B.flat(direction).normalized()
@@ -457,7 +490,7 @@ func strike(p:FortPlayer,direction:Vector3,weapon:String,slam:=false)->void:
 	var selected:=-1
 	var best:=INF
 	var spot:=Vector2.ZERO
-	var radius:=2.67 if s.foes.is_empty() else 1.24
+	var radius:=2.67 if s.foes.is_empty() else (2.37 if s.foes[0].kind=="keeper" else 1.24)
 	var reach:float=(6. if slam else float(specs.range))+radius
 	for i in maxi(1,s.foes.size()):
 		var target:Vector2=s.foes[i].pos if not s.foes.is_empty() else s.center
@@ -480,13 +513,20 @@ func hit(id:int,index:int,power:float,spot:Vector2)->void:
 	if not inside(id) or s.phase not in ["trial","boss"] or s.finale:return
 	var p:FortPlayer=w.players[id]
 	if p.health<=0:return
+	if deep.active():
+		if s.phase=="boss" and s.breaks==0 and elapsed<s.mercy:return
+		power=deep.power_for(p,power)
 	if s.gifts.get(id,-1)==0:power*=1.25
 	if s.phase=="boss" and elapsed<s.mercy and s.breaks>0 and s.foes.is_empty():power*=1.6
 	if not s.foes.is_empty():
 		if index>=s.foes.size() or s.foes[index].kind=="rune":return
 		var f:Dictionary=s.foes[index]
 		f.hp-=power
-		if f.hp<=0:s.foes.remove_at(index)
+		if f.hp<=0:
+			s.foes.remove_at(index)
+			if deep.active() and s.phase=="boss":
+				deep.ward_fell(id)
+				if not s.foes.is_empty():sync()
 	else:
 		if s.phase!="boss":return
 		var threshold:float=s.max*[.67,.33,0.][s.breaks]
@@ -496,9 +536,14 @@ func hit(id:int,index:int,power:float,spot:Vector2)->void:
 	heal_on_hit(p)
 	w.broadcast("recv_vault_hit",[s.run,spot,roundi(power),id])
 	if s.phase=="trial":
-		if s.foes.is_empty():finish_trial()
+		if s.foes.is_empty():
+			if deep.active():deep.combat_clear()
+			else:finish_trial()
 		return
-	if s.life<=0.:finish(true);return
+	if s.life<=0.:
+		if deep.active():deep.complete()
+		else:finish(true)
+		return
 	if s.foes.is_empty() and s.get("shield",false):
 		if s.breaks==2:last_stand();return
 		s.shield=false;s.mercy=elapsed+3.9;s.cast="";s.hazards=[];s.next=s.mercy
@@ -506,6 +551,8 @@ func hit(id:int,index:int,power:float,spot:Vector2)->void:
 	elif s.breaks<2 and s.life<=s.max*(.67 if s.breaks==0 else .33) and s.foes.is_empty():
 		s.breaks+=1;s.shield=true;s.hazards=[];s.cast="";s.next=elapsed+1.9;combo=0
 		s.center=Vector2.ZERO
+		if deep.active():
+			s.duet=false;deep.ward_by=-1;s.fall=[]
 		var count:int=2+mini(2,(s.party_size-1)/3)
 		for j in count:s.foes.append(enemy("ward",B.ring(TAU*j/count+.96*s.breaks,8.2),56.+s.gate*18.+s.depth*4.))
 		sync()
@@ -517,6 +564,7 @@ func heal_on_hit(p:FortPlayer)->void:
 
 func finish(won:bool)->void:
 	if not running() or s.phase in ["win","lost"]:return
+	if deep.active():deep.finish(false);return
 	s.phase="win" if won else "lost"
 	s.finale=false;s.shield=false
 	s.next=elapsed+(9. if won else 5.);s.clear_time=ceili(elapsed)
@@ -550,6 +598,7 @@ func controls(p:FortPlayer,event:InputEvent)->bool:
 	if not local():return false
 	if code==KEY_ESCAPE:ui.open();return true
 	if w.menu_open:return true
+	if deep.active() and deep.controls(code):return true
 	if code==KEY_Q:send("dodge");return true
 	if s.phase=="feast" and code in [KEY_1,KEY_2,KEY_3]:
 		send("bless",code-KEY_1);return true
@@ -563,7 +612,10 @@ func constrain(p:FortPlayer)->void:
 		var offset:Vector2=pos-s.center
 		pos=s.center+(offset.normalized() if offset.length()>.001 else Vector2.DOWN)*2.48
 		p.position.x=pos.x;p.position.z=pos.y
-	if pos.length()>B.LIMIT:
+	if deep.active() and not s.tiles.is_empty():
+		pos=D.snap(pos,s.tiles)
+		p.position.x=pos.x;p.position.z=pos.y
+	elif pos.length()>B.LIMIT:
 		pos=pos.limit_length(B.LIMIT)
 		p.position.x=pos.x;p.position.z=pos.y
 	if p.position.y<B.ORIGIN.y-.2 or p.position.y>B.ORIGIN.y+5.:
@@ -571,7 +623,11 @@ func constrain(p:FortPlayer)->void:
 
 func valid_move(p:FortPlayer,pos:Vector3)->bool:
 	if not inside(p.peer_id):return pos.y<=FortGround.height(pos.x,pos.z)+35
-	return absf(pos.y-B.ORIGIN.y)<4. and B.flat(pos).length()<=B.LIMIT+.1
+	if absf(pos.y-B.ORIGIN.y)>=4.:return false
+	if deep.active():
+		if s.phase=="rail":return false
+		if not s.tiles.is_empty():return D.snap(B.flat(pos),s.tiles).distance_to(B.flat(pos))<.08
+	return B.flat(pos).length()<=B.LIMIT+.1
 
 func focus_gate(p:FortPlayer)->bool:
 	var index:=near(p)

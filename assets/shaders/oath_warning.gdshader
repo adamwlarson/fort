@@ -8,10 +8,11 @@ uniform float hole;
 uniform float reach;
 uniform float time;
 uniform bool burst;
+uniform float limit = 17.55;
 varying vec2 point;
 void vertex(){point=VERTEX.xz;}
 void fragment(){
-	if(length(point)>17.55)discard;
+	if(length(point)>limit)discard;
 	vec2 p=point-center;
 	float d=length(p);
 	float edge=min(radius-d,hole>0.?d-hole:radius);

@@ -865,7 +865,9 @@ func _interact(id:int,held:=false,gate_id:=-1,gate_revision:=-1)->void:
 				ally.invulnerable=3.0
 				broadcast("recv_notice",["%s helped %s back up!"%[p.display_name,ally.display_name]])
 			return
-	if vaults.inside(id):return
+	if vaults.inside(id):
+		if vaults.deep.active() and not held:vaults.deep.interact(id)
+		return
 	if p.position.distance_to(FortHearthGrowth.STOCKPILE)<3.2 and p.total_carried()>0:
 		_deposit(id)
 		return
@@ -1890,7 +1892,7 @@ func _set_health(id:int,value:float)->void:
 	if value<p.health and FortCooking.has(p,"thick"):value=p.health-(p.health-value)*0.75
 	value=clampf(value,0,p.max_health)
 	if value<=0 and vaults.inside(id):
-		revive_progress[id]=0;p.down_time=440.
+		revive_progress[id]=0;p.down_time=2450. if vaults.deep.active() else 440.
 	elif value<=0:
 		p.down_time=18.0
 		director.record("downs",1)
@@ -2119,6 +2121,7 @@ func objective_text()->String:
 
 func context_prompt(p:FortPlayer)->String:
 	var door:=vaults.near(p)
+	if door==3:return "E   The Underkingdom    /    "+("Return by day" if is_night else "Call the lift")
 	if door>=0:return "E   "+FortVaults.B.ROOMS[door]+"    /    "+("Return by day" if is_night else "Rally the crew")
 	if home and not home.items.is_empty():
 		var fid:=home.nearby(p)

@@ -8,6 +8,7 @@ uniform vec2 foe = vec2(99.);
 uniform vec2 hero = vec2(99.);
 uniform float ward = 0.;
 uniform int room = 0;
+uniform int broken = 0;
 varying vec2 ground;
 void vertex(){ ground=VERTEX.xz; }
 float line(float d,float r){return 1.-smoothstep(r,r+.033,abs(d));}
@@ -16,6 +17,12 @@ void fragment(){
 	vec2 p=ground;
 	float r=length(p);
 	if(r>17.55)discard;
+	if(broken>0 && r>9.65 && r<15.15) {
+		for(int i=0;i<8;i++){
+			float arc=float(i)*.785398163;
+			if((broken & (1<<i))!=0 && distance(p,12.4*vec2(sin(arc),cos(arc)))<2.7) discard;
+		}
+	}
 	float a=atan(p.y,p.x+.00001);
 	float seg=6.*floor(1.+floor(r/1.65)*.78);
 	vec2 tile=vec2((a/6.283185+.5)*seg+.5*mod(floor(r/1.65),2.),r/1.65);
