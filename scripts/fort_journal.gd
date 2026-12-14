@@ -206,7 +206,7 @@ func turn(step:int)->void:
 func show_tales()->void:
 	var tales:=world.expedition.tales
 	var pos:=world.local_player().position
-	subtitle.text="Sky tales     /     %d of 10 discovered"%tales.count()
+	subtitle.text="Sky tales   /   %d of 10      ·      P   Mounts"%tales.count()
 	page_count.text="%d   /   3"%(sky_page+1)
 	for n in rows.size():
 		var i:=sky_page*4+n

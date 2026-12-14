@@ -12,6 +12,7 @@ var nearby:Array[int]=[]
 var lit:ShaderMaterial
 var dim:ShaderMaterial
 var seal_plane:=PlaneMesh.new()
+var current_mesh:PlaneMesh
 
 func paint(kind:int,tint:Color,light:=.17)->ShaderMaterial:
 	var mat:=ShaderMaterial.new()
@@ -133,6 +134,22 @@ func create(t,i:int)->void:
 		seal.hide()
 		s.seals.append(seal)
 
+func current_ring(t,i:int)->MeshInstance3D:
+	if not current_mesh:
+		current_mesh=PlaneMesh.new()
+		current_mesh.subdivide_width=48;current_mesh.subdivide_depth=14
+	var ring:=MeshInstance3D.new()
+	ring.mesh=current_mesh
+	ring.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring.custom_aabb=AABB(Vector3(-9,0,-9),Vector3(18,23,18))
+	var mat:=ShaderMaterial.new()
+	mat.shader=preload("res://assets/shaders/sky_current.gdshader")
+	mat.set_shader_parameter("tone",Color(t.COLORS[i]))
+	ring.material_override=mat
+	visuals.add_child(ring)
+	ring.position=t.marker(i,1)+Vector3.UP*2.
+	return ring
+
 func update_site(t,i:int,p:Vector3,dt:float)->void:
 	var s:Dictionary=sites[i]
 	var node:Node3D=s.node
@@ -151,6 +168,9 @@ func update_site(t,i:int,p:Vector3,dt:float)->void:
 	if i==7:s.embers.speed_scale=1.7 if fmod(clock,16.)<2.5 else .76
 	if i==9:s.water.set_shader_parameter("flow",.3+motion*.7)
 	s.paint.set_shader_parameter("radiance",.24+motion*(.68+.19*sin(clock*2.)))
+	var soaring:bool=t.w.local_player().travel_mode==FortMounts.DRAKE and FortGround.flat(p,t.center(i))<92.
+	if soaring and not s.has("current"):s.current=current_ring(t,i)
+	if s.has("current"):s.current.visible=soaring
 	var close:bool=not t.w.is_night and not t.done(i) and FortGround.flat(p,t.center(i))<61.
 	for n in 3:
 		var mark:Node3D=s.marks[n]
@@ -200,4 +220,5 @@ func animate(t,delta:float)->void:
 			else:
 				for m in s.marks:m.hide()
 				for ring in s.seals:ring.hide()
+				if s.has("current"):s.current.hide()
 	for i in nearby:update_site(t,i,pos,delta)

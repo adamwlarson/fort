@@ -1,0 +1,11 @@
+OpenGL API 3.3.0 NVIDIA 610.88 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce RTX 5090
+RIDE_VIEW,3,488,3.93,5.93,7.13
+RIDE_VIEW,4,524,3.58,5.25,6.09
+RIDE_VIEW,5,497,3.73,5.54,6.19
+FLIGHT samples=816 median_ms=4.83 p95_ms=7.34 p99_ms=8.93 gain_m=20.66 distance_m=58.23
+OpenGL API 3.3.0 NVIDIA 610.88 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce RTX 5090
+RIDE_VIEW,3,308,6.23,8.75,10.79
+RIDE_VIEW,4,386,5.05,6.61,9.10
+RIDE_VIEW,5,362,5.47,6.91,7.87
+FLIGHT samples=613 median_ms=6.89 p95_ms=9.15 p99_ms=11.70 gain_m=20.50 distance_m=58.23
+FORMATION riders=8 samples=411 median_ms=9.90 p95_ms=12.85 p99_ms=15.72

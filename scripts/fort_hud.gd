@@ -1,6 +1,7 @@
 class_name FortHUD
 extends CanvasLayer
 
+var stable:=preload("res://scripts/fort_stable.gd").new()
 var journal:=preload("res://scripts/fort_journal.gd").new()
 var house:=preload("res://scripts/fort_home_menu.gd").new()
 var world: Node3D
@@ -212,6 +213,7 @@ func _ready() -> void:
 	build.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	journal.world=world;add_child(journal)
 	house.w=world;add_child(house)
+	stable.w=world;add_child(stable)
 
 func icon(parent: Control, kind: String, pos: Vector2, extent := 48.0) -> void:
 	var glyph := FortIcon.new()

@@ -173,7 +173,7 @@ func interact(peer:int)->bool:
 	w.expedition.event_revision+=1
 	var at:=marker(i,n)
 	if done(i):
-		w.roads.pay(at,TITLES[i],points(i),gold(i),bonus(i))
+		w.roads.pay(at,TITLES[i]+FortMounts.unlock_text(w,i),points(i),gold(i),bonus(i))
 		w.broadcast("recv_full",[w.full_state()])
 	else:
 		w.broadcast("recv_fx",[at+Vector3.UP*1.4,Color(COLORS[i]),hint(i),"deposit"])

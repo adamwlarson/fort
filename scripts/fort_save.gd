@@ -80,6 +80,8 @@ static func validate(data:Variant)->String:
 		if not id is int or not data.characters[id] is Dictionary:return "Invalid dwarf slot"
 		var p:Dictionary=data.characters[id]
 		if int(id)<0 or int(id)>=GameData.MAX_PLAYERS or not p.has_all(["position","weapon","owned_weapons","weapon_levels","health","carrying","backpack_level","relics","armor","progression_revision","loadout_revision","weapon_revision"]):return "Invalid dwarf slot"
+		var mode:Variant=p.get("travel_mode",0)
+		if not mode is int or mode<0 or mode>=FortMounts.MODELS.size():return "Invalid travel gear"
 		if not p.position is Vector3 or not p.position.is_finite() or not GameData.WEAPONS.has(p.weapon):return "Invalid dwarf location / equipment"
 		if not p.get("yaw") is float or not p.carrying is Dictionary or not p.weapon_levels is Dictionary or not strings(p.owned_weapons) or not strings(p.relics):return "Invalid dwarf equipment data"
 		for k in ["health","backpack_level","progression_revision","loadout_revision","weapon_revision"]:
@@ -251,11 +253,13 @@ static func restore_player(w:FortWorld,p:FortPlayer)->void:
 	p.apply_weapon_levels(saved.weapon_levels,saved.weapon_revision)
 	for k in ["health","carrying","ability_cooldown","attack_cooldown","rally_time","down_time","look_yaw","look_pitch","fuel"]:
 		if saved.has(k):p.set(k,clean(saved[k]))
-	p.set_travel_mode(int(saved.get("travel_mode",0)));p.position=saved.position;p.target_position=p.position
+	var mode:=int(saved.get("travel_mode",0))
+	p.position=saved.position;p.target_position=p.position
 	if w.hearth_level>=2 and w.expedition.terrain_enabled and FortTerrain.reserved(p.position,w.expedition.seed_value):
 		p.position=FortTerrain.safe_position(p.position,w.expedition.seed_value);p.target_position=p.position
 	if p.position.y<FortGround.height(p.position.x,p.position.z)-.01:p.position.y=FortGround.height(p.position.x,p.position.z)+.05;p.target_position=p.position
 	p.visual_root.rotation.y=saved.yaw;p.target_yaw=saved.yaw;p.invulnerable=3.0
+	if FortMounts.available(w,mode):p.set_travel_mode(mode)
 	for d in w.defenses.values():
 		if d.get("owner_class",-1)==p.class_id:d.work_owner=p.peer_id
 

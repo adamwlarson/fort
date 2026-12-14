@@ -1,6 +1,7 @@
 extends Control
 ## A persistent action strip with legible keys, dynamic cooldown and upgrade reminder.
 var readouts:Array[Label]=[]
+var center_key:Label
 var meter:ColorRect
 var cooldown:=0.0
 var was_ready:Variant=null
@@ -22,6 +23,7 @@ func _ready()->void:
 		key.add_theme_stylebox_override("normal",FortInterface.plate(Color("#283749"),Color("#967a52"),3))
 		key.add_theme_font_size_override("font_size",12)
 		key.add_theme_color_override("font_color",FortInterface.GOLD)
+		if i==1:center_key=key
 		add_child(key)
 		var info:=Label.new()
 		info.position=Vector2(key.position.x+span+9,0)
@@ -59,6 +61,8 @@ func refresh(p:FortPlayer)->void:
 		readouts[0].add_theme_color_override("font_color",meter.color)
 	readouts[1].text=GameData.weapon_title(p)
 	if p.travel_mode==2:readouts[1].text="Fuel  %.1fs"%p.fuel
+	if p.travel_mode>=FortMounts.HART:readouts[1].text=p.mount.readout(p.travel_mode)
+	center_key.text="P" if p.travel_mode>=FortMounts.HART else "C"
 	readouts[2].text="LV %d%s"%[p.level,"   +%d"%p.stat_points if p.stat_points>0 else ""]
 	if had_points!=(p.stat_points>0):
 		had_points=p.stat_points>0

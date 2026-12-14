@@ -12,6 +12,7 @@ var max_health := 100.0
 var carrying := {"wood":0, "stone":0, "crystal":0}
 var carry_limit := 18
 var travel_mode := 0
+var mount:=FortMounts.new()
 var body_shape:CollisionShape3D
 var horse_shape:CollisionShape3D
 var horse_heading:=0.
@@ -198,6 +199,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not is_local_player() or world.ended: return
 	if world.hud.house.handle(event):
 		get_viewport().set_input_as_handled();return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_P:
+		world.hud.stable.toggle()
+		get_viewport().set_input_as_handled();return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_N:
 		world.hud.journal.toggle()
 		get_viewport().set_input_as_handled();return
@@ -283,7 +287,8 @@ func _footsteps(grounded:bool,vertical:float)->void:
 	if moved>1.5:return # A teleport is not a stride.
 	step_distance+=moved
 	# The horse has distinct hoof contacts on each of its three gaits.
-	if travel_mode==1 and is_instance_valid(mount_visual) and mount_visual.has_meta("paces"):
+	if travel_mode==FortMounts.RAY:return
+	if FortMounts.riding(travel_mode) and is_instance_valid(mount_visual) and mount_visual.has_meta("paces"):
 		_hoofbeats(mount_visual.get_meta("paces"),wet)
 		return
 	# A footfall every half-cycle, retaining small distances across physics ticks.
@@ -338,14 +343,19 @@ func _physics_process(delta: float) -> void:
 		position = position.lerp(target_position, 1.0 - exp(-18.0 * delta))
 		_footsteps(position.y<=world.castle.floor_at(position)+.25 if world and world.castle else true,velocity.y)
 		visual_root.rotation.y = lerp_angle(visual_root.rotation.y, target_yaw, 1.0 - exp(-18.0 * delta))
-		if travel_mode==1:horse_shape.transform=FortRecovery.horse_pose(visual_root.rotation.y)
+		if FortMounts.riding(travel_mode):horse_shape.transform=FortRecovery.horse_pose(visual_root.rotation.y)
 		return
 	camera_pivot.rotation = Vector3(look_pitch, look_yaw, 0)
-	var riding:=travel_mode==1 and health>0
+	var riding:=FortMounts.riding(travel_mode) and health>0
 	# Keep the camera continuous when the feet step onto a threshold.
 	var previous_lag:=step_camera_offset
 	step_camera_offset=move_toward(step_camera_offset,0.,delta*2.4)
 	camera_pivot.position.y=lerpf(camera_pivot.position.y+previous_lag,1.84 if riding else 1.3,1.-exp(-8.*delta))-step_camera_offset
+	var arm:=camera.get_parent() as SpringArm3D
+	var distance:=5.78
+	if travel_mode==FortMounts.DRAKE:distance=8.13
+	elif travel_mode==FortMounts.RAY:distance=7.36
+	arm.spring_length=lerpf(arm.spring_length,distance,1.-exp(-delta*5.5))
 	var ride_fov:=3.5*smoothstep(6.,15.,Vector2(velocity.x,velocity.z).length()) if riding else 0.
 	camera.fov=lerpf(camera.fov,56.0 if aiming() else 62.0+ride_fov,1-exp(-8*delta))
 	camera.h_offset=lerpf(camera.h_offset,.85 if GameData.ranged(weapon) or mounted_ballista>=0 else 0.0,1-exp(-8*delta))
@@ -370,11 +380,13 @@ func _physics_process(delta: float) -> void:
 	if can_act and Input.is_action_pressed("sprint"): speed *= 1.35
 	if aiming():speed*=0.65
 	if rally_time > 0: speed *= 1.25
-	if travel_mode == 1: speed *= 1.85
+	var sprint:=can_act and Input.is_action_pressed("sprint")
+	speed*=mount.speed(self,delta,sprint)
 	if action_time > 0 and travel_mode == 0: speed *= 0.5
 	if FortCooking.has(self,"fleet"): speed *= 1.15
+	if travel_mode>=FortMounts.HART:speed=minf(speed,26.)
 	# Wading through a lake is slower going than the meadow.
-	if position.y<FortGround.WATER-.3 and FortGround.wet(position.x,position.z):speed*=.72
+	if travel_mode!=FortMounts.RAY and position.y<FortGround.WATER-.3 and FortGround.wet(position.x,position.z):speed*=.72
 	dash_time = maxf(0, dash_time - delta)
 	if dash_time > 0:
 		direction = forward
@@ -384,7 +396,9 @@ func _physics_process(delta: float) -> void:
 	coyote_time = 0.12 if is_on_floor() else maxf(0, coyote_time - delta)
 	jump_buffer = maxf(0, jump_buffer - delta)
 	if is_on_floor(): fuel = minf(4.0, fuel + delta * 1.4)
-	if travel_mode == 2 and can_act and Input.is_action_pressed("jump") and fuel > 0:
+	if travel_mode>=FortMounts.HART:
+		mount.vertical(self,delta,direction,can_act,Input.is_action_pressed("jump"),sprint)
+	elif travel_mode == 2 and can_act and Input.is_action_pressed("jump") and fuel > 0:
 		fuel -= delta
 		velocity.y = move_toward(velocity.y, 6.8, 22.0 * delta)
 	else:
@@ -459,7 +473,7 @@ func _animate(delta: float) -> void:
 	elif absf(velocity.y)>1.6:airborne_hold=.18
 	else:airborne_hold=maxf(0.,airborne_hold-delta)
 	var airborne:=airborne_hold>0.
-	var riding:=travel_mode==1 and is_instance_valid(mount_visual)
+	var riding:=FortMounts.riding(travel_mode) and is_instance_valid(mount_visual)
 	if riding:
 		if is_instance_valid(hoof_dust):
 			hoof_dust.emitting=health>0 and speed>6.5 and not airborne and position.y>=FortGround.WATER and position.y<FortGround.height(position.x,position.z)+.23
@@ -470,7 +484,9 @@ func _animate(delta: float) -> void:
 			animation_player.speed_scale=1.0
 			animation_player.play("Fall",0.08);animation_player.queue("Downed")
 		return
-	if is_instance_valid(mount_visual):
+	if travel_mode>=FortMounts.HART and is_instance_valid(mount_visual):
+		mount.pose(self,delta,speed,airborne)
+	elif is_instance_valid(mount_visual):
 		FortArt.animate_mount(mount_visual,Time.get_ticks_msec()*.001,speed,fuel>0 and velocity.y>0,airborne)
 	# Follow the turn with the shoulders, never the camera or physics capsule.
 	var heading:=visual_root.rotation.y
@@ -514,7 +530,7 @@ func _animate(delta: float) -> void:
 # and mounted actions. Offset the mount back to ground level in the same update.
 func _seat_rider()->void:
 	if not is_instance_valid(mount_rig) or health<=0 or saddle_bone<0:return
-	var seat:=mount_rig.get_bone_global_pose(saddle_bone).origin
+	var seat:=mount_visual.basis*mount_rig.get_bone_global_pose(saddle_bone).origin
 	var socket:=seat-Vector3.UP*float(SEAT_OFFSETS[role_id])
 	visual_root.position=visual_root.basis*socket
 	mount_visual.position=-socket
@@ -553,7 +569,7 @@ func play_action(kind: String) -> void:
 		elif kind in ["repair","construct"]:clip="Build";animation_player.speed_scale=1.0
 		elif kind=="ability":clip="Cast";animation_player.speed_scale=1.25;action_time=.8
 		# In the saddle the same work is done seated, legs staying on the pony.
-		if travel_mode==1 and animation_player.has_animation("Ride_"+clip):clip="Ride_"+clip
+		if FortMounts.riding(travel_mode) and animation_player.has_animation("Ride_"+clip):clip="Ride_"+clip
 		animation_player.play(clip, 0.06)
 		animation_player.seek(0, true)
 
@@ -594,13 +610,16 @@ func _update_equipment_visibility()->void:
 	if is_instance_valid(weapon_visual):weapon_visual.visible=not showing_tool
 
 func set_travel_mode(mode: int) -> void:
-	if travel_mode == mode: return
-	travel_mode = mode
+	if travel_mode==mode or mode<0 or mode>=FortMounts.MODELS.size():return
+	mount.reset()
+	travel_mode=mode
+	var riding:=FortMounts.riding(mode)
+	nameplate.position.y=2.91 if riding else 1.95
 	horse_heading=visual_root.rotation.y
 	horse_shape.transform=FortRecovery.horse_pose(horse_heading)
-	horse_shape.disabled=mode!=1
-	body_shape.position.y=FortRecovery.SADDLE_Y if mode==1 else .77
-	body_shape.shape=FortRecovery.capsule(FortRecovery.RIDER_RADIUS,FortRecovery.RIDER_HEIGHT) if mode==1 else FortRecovery.capsule(.32,1.5)
+	horse_shape.disabled=not riding
+	body_shape.position.y=FortRecovery.SADDLE_Y if riding else .77
+	body_shape.shape=FortRecovery.capsule(FortRecovery.RIDER_RADIUS,FortRecovery.RIDER_HEIGHT) if riding else FortRecovery.capsule(.32,1.5)
 	if is_instance_valid(mount_visual):
 		mount_visual.get_parent().remove_child(mount_visual)
 		mount_visual.queue_free()
@@ -615,14 +634,15 @@ func set_travel_mode(mode: int) -> void:
 	if mode>0:
 		mount_visual=FortArt.make_mount(mode)
 		gear_root.add_child(mount_visual)
-		if mode==1:
+		if riding:
+			if mode>=FortMounts.HART:mount.attach(self)
 			var rigs:=mount_visual.find_children("*","Skeleton3D",true,false)
 			if not rigs.is_empty():
 				mount_rig=rigs[0]
 				saddle_bone=mount_rig.find_bone("saddle")
 				mount_rig.skeleton_updated.connect(_seat_rider)
 				_seat_rider()
-			if DisplayServer.get_name()!="headless":
+			if mode!=FortMounts.RAY and DisplayServer.get_name()!="headless":
 				hoof_dust=FortParticles.emitter("HoofDust",9,.46,FortParticles.quad(Vector2(.32,.28)))
 				hoof_dust.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				hoof_dust.position=Vector3(0,.05,-.55)

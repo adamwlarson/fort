@@ -26,7 +26,7 @@ static func horse_blocked(p:FortPlayer,at:Vector3,yaw:float,turn_only:=false,ins
 	if turn_only:return false
 	# The wider base touches a slope slightly higher than the walking capsule.
 	# Keep the rider's head test fixed while allowing that rise at the feet.
-	var rise:=.07 if p.travel_mode!=1 else 0.
+	var rise:=.07 if not FortMounts.riding(p.travel_mode) else 0.
 	query.shape=capsule(RIDER_RADIUS-inset,RIDER_HEIGHT-2.*inset-rise)
 	query.transform=Transform3D(Basis.IDENTITY,at+Vector3.UP*(SADDLE_Y+rise*.5))
 	return not space.intersect_shape(query,1).is_empty()
@@ -35,7 +35,7 @@ static func capsule(radius:float,height:float)->CapsuleShape3D:
 	var shape:=CapsuleShape3D.new();shape.radius=radius;shape.height=height;return shape
 
 static func occupied(w:FortWorld,p:FortPlayer,pos:Vector3,tight:=false)->bool:
-	if p.travel_mode==1:
+	if FortMounts.riding(p.travel_mode):
 		return horse_blocked(p,pos,p.visual_root.rotation.y,false,.055 if tight else 0.,1 if tight else 7)
 	var query:=PhysicsShapeQueryParameters3D.new()
 	query.shape=capsule(.27 if tight else .36,1.35 if tight else 1.5)
@@ -52,7 +52,7 @@ static func landing(w:FortWorld,p:FortPlayer,anchor:Vector3)->Vector3:
 	if occupied(w,p,result):return Vector3.INF
 	# Reject tiny posts, cliff edges and narrow ledges that cannot support a dwarf.
 	var offsets:=[Vector3(.27,0,0),Vector3(-.27,0,0),Vector3(0,0,.27),Vector3(0,0,-.27)]
-	if p.travel_mode==1:
+	if FortMounts.riding(p.travel_mode):
 		for end in [-.7,.7]:
 			offsets.append(p.visual_root.basis.z*float(end))
 	for offset in offsets:
@@ -103,7 +103,7 @@ static func step_up(p:CharacterBody3D,motion:Vector3)->void:
 		if not p.test_move(raised,motion,p.step_contact):return
 		# Native floor motion already handles ramps and sloping ground.
 		if p.step_contact.get_normal().y>=cos(p.floor_max_angle):return
-		var reach:=.49 if p.travel_mode==1 else .35
+		var reach:=.49 if FortMounts.riding(p.travel_mode) else .35
 		probe=motion.normalized()*maxf(reach,motion.length())
 		lift=.32
 	elif not p.test_move(raised,motion):return

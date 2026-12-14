@@ -450,14 +450,14 @@ static func animate_enemy(root: Node3D, time: float, attacking: bool, moving: bo
 	root.position.y=abs(sin(time*9))*0.035 if moving else 0.0
 
 static func make_mount(mode: int) -> Node3D:
-	var model := asset("horse" if mode == 1 else "jetpack")
+	var model:=asset(FortMounts.MODELS[mode])
 	if model:
-		if mode == 1:
+		if FortMounts.riding(mode):
 			model.position.y = -.81
 			var animator:=FortPlayer.find_animation(model)
 			if animator:
 				model.set_meta("paces",animator)
-				for clip in ["Idle","Walk","Trot","Gallop","Leap"]:
+				for clip in ["Idle","Walk","Trot","Gallop","Leap","Glide"]:
 					if animator.has_animation(clip):animator.get_animation(clip).loop_mode=Animation.LOOP_LINEAR
 				animator.play("Idle")
 		return model

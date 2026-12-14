@@ -17,7 +17,7 @@ func _ready()->void:
 		["W A S D   /   Shift","Walk or sprint"],
 		["Mouse","Look and aim"],
 		["Space","Jump or hold for the jetpack"],
-		["T","Cycle travel gear"],
+		["P   /   T","Mounts or cycle travel gear"],
 		["M","Cycle local, regional and world maps"],
 		["N   /   O","Field journal or Hearth & Home"],
 		["Tab","Gear, level and stat points"]])

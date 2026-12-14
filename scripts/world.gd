@@ -720,13 +720,7 @@ func server_action(id:int,kind:String,data:Dictionary) -> void:
 		"piece_undo":pieces.plans.undo(id)
 		"piece_place":pieces.request_place(id,data)
 		"piece_remove":pieces.request_remove(id,int(data.get("key",-1)))
-		"travel":
-			var mode:=int(data.get("mode",0))
-			if mode>=0 and mode<workshop_level and _allow(id,"travel",0.3):
-				if mode==1 and FortRecovery.horse_blocked(p,p.position,p.visual_root.rotation.y):
-					personal(id,"Move to open ground to saddle your horse")
-					return
-				p.set_travel_mode(mode)
+		"travel":FortMounts.request(self,p,int(data.get("mode",0)))
 		"ballista":_fire_ballista(id,data.get("direction",Vector3.FORWARD))
 		"ballista_aim":
 			var direction:Vector3=data.get("direction",Vector3.ZERO)
@@ -822,7 +816,9 @@ func player_ability(_player:FortPlayer)->void:
 	request_action("ability")
 
 func cycle_travel(p:FortPlayer)->void:
-	if workshop_level<=1:show_toast("Deposit 8 crystals to unlock the crew's horses.");return
+	if p.travel_mode>=FortMounts.HART:
+		request_action("travel",{"mode":0});return
+	if workshop_level<=1:hud.stable.toggle();return
 	request_action("travel",{"mode":(p.travel_mode+1)%workshop_level})
 
 func _interact(id:int,held:=false,gate_id:=-1,gate_revision:=-1)->void:
@@ -991,7 +987,7 @@ func recv_action(id:int,kind:String,target:=Vector3.INF)->void:
 		if Vector2(toward.x,toward.z).length()>0.01:
 			p.visual_root.rotation.y=atan2(toward.x,toward.z)
 			# A rider works beside the pony's shoulder on the tool-hand side, so the pony stands half side-on.
-			if p.travel_mode==1 and kind=="gather":p.visual_root.rotation.y+=RIDE_WORK_TURN
+			if FortMounts.riding(p.travel_mode) and kind=="gather":p.visual_root.rotation.y+=RIDE_WORK_TURN
 			p.target_yaw=p.visual_root.rotation.y
 	if kind=="attack" and not GameData.ranged(p.weapon):
 		sound.play_at("swing",p.position+Vector3.UP,-7)
@@ -1311,6 +1307,7 @@ func _mount(id:int,defense_id:int)->void:
 func recv_mount(id:int,defense_id:int,pos:Vector3)->void:
 	if not players.has(id):return
 	var p:FortPlayer=players[id]
+	if defense_id>=0:p.set_travel_mode(0)
 	p.mounted_ballista=defense_id
 	p.position=pos;p.target_position=pos;p.velocity=Vector3.ZERO
 
@@ -1996,6 +1993,7 @@ func show_toast(message:String,duration:=3.0)->void:
 
 func toggle_pause()->void:
 	if hud.house.open:hud.house.close_panel();return
+	if hud.stable.visible:hud.stable.close_panel();return
 	if hud.journal.open:hud.journal.close_panel();return
 	if hud.sheet.visible:hud.sheet.close_panel();return
 	if hud.merchant.visible:hud.merchant.close_panel();return
