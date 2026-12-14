@@ -8,6 +8,7 @@ var note:Label
 var saving:=false
 var confirm_slot:=""
 var scrim:ColorRect
+var host_room:CheckBox
 func _ready()->void:
 	scrim=ColorRect.new();scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);scrim.hide();add_child(scrim)
 	layer=30;panel=PanelContainer.new();add_child(panel);panel.position=Vector2(240,125);panel.size=Vector2(800,510);panel.theme=FortInterface.theme()
@@ -16,12 +17,15 @@ func _ready()->void:
 	var stack:=VBoxContainer.new();stack.add_theme_constant_override("separation",12);panel.add_child(stack)
 	heading=Label.new();FortInterface.heading(heading,25);stack.add_child(heading)
 	note=Label.new();note.custom_minimum_size=Vector2(745,40);note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;stack.add_child(note)
+	host_room=CheckBox.new();host_room.text="Host a private Buildcade room";stack.add_child(host_room)
 	slots=VBoxContainer.new();slots.add_theme_constant_override("separation",10);stack.add_child(slots)
 	var close:=Button.new();close.text="BACK / ESC";close.pressed.connect(close_panel);stack.add_child(close);panel.hide()
 func open_panel(save_mode:bool)->void:
 	if save_mode and (not main.multiplayer.is_server() or not is_instance_valid(main.world)):return
 	if not save_mode and (is_instance_valid(main.world) or main.lobby_active or main.connecting):return
 	saving=save_mode;confirm_slot="";panel.show();Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	host_room.visible=not saving and main.relay.edition and main.relay.connected()
+	host_room.button_pressed=host_room.visible
 	scrim.color=Color(.02,.04,.05,0 if saving else .78)
 	if saving:main.world.menu_open=true;main.world.hud.menu.hide()
 	refresh()
@@ -31,6 +35,8 @@ func refresh()->void:
 	for child in slots.get_children():slots.remove_child(child);child.queue_free()
 	heading.text="Save expedition" if saving else "Load expedition"
 	note.text="Choose a manual slot. Select an occupied slot twice to replace it." if saving else "Choose your previous dwarf on the title screen. Loading opens a host lobby."
+	if not saving and main.relay.edition:
+		note.text="Choose your previous dwarf. Uncheck the box to resume solo." if host_room.visible else "Choose your previous dwarf. You can resume solo while offline."
 	note.add_theme_color_override("font_color",FortInterface.MUTED)
 	for i in FortSave.SLOTS.size():
 		var slot:String=FortSave.SLOTS[i]
@@ -53,7 +59,7 @@ func choose(slot:String)->void:
 		if (FileAccess.file_exists(FortSave.path(slot)) or FileAccess.file_exists(FortSave.path(slot)+".bak")) and confirm_slot!=slot:confirm_slot=slot;refresh();return
 		if main.world.save_expedition(slot):confirm_slot="";refresh();note.text=main.world.save_status
 		else:note.text=main.world.save_status
-	else:close_panel();main.load_expedition(slot)
+	else:close_panel();main.load_expedition(slot,not host_room.button_pressed)
 func close_panel()->void:
 	panel.hide()
 	if saving and is_instance_valid(main.world):main.world.hud.menu.show();main.world.menu_open=true

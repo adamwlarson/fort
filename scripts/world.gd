@@ -638,6 +638,7 @@ func recv_warning(index:int,pulses:int,heading:String,lane:int,seconds:int)->voi
 
 func recv_phase(night:bool,new_wave:int,seconds:float)->void:
 	is_night=night;wave=new_wave;phase_time=seconds
+	get_node("/root/Buildcade").phase(night,new_wave)
 	if kingdom and night:
 		kingdom.ui.close();kingdom.art.population.refresh()
 	show_toast("NIGHT %d · Defend the hearth!"%wave if night else "DAWN · The swarm retreats. Heal, gather, rebuild.",5)

@@ -1,0 +1,134 @@
+extends SceneTree
+## Launched against a packaged Fort.exe by tests/run_buildcade.ps1.
+var game:Node
+var exchange:String
+var save
+var is_host:bool
+var sdk
+
+func _initialize()->void:
+	run.call_deferred()
+
+func until(condition:Callable,seconds:=35.0)->bool:
+	var end:=Time.get_ticks_msec()+int(seconds*1000)
+	while Time.get_ticks_msec()<end:
+		if condition.call():return true
+		await create_timer(.08).timeout
+	return false
+
+func fail(why:String)->void:
+	printerr("FORT MENU FAIL ",why)
+	quit(1)
+
+func finish(mode:String)->void:
+	print("FORT MENU PASS ",mode)
+	game.multiplayer.multiplayer_peer.close()
+	game.multiplayer.multiplayer_peer=OfflineMultiplayerPeer.new()
+	game.queue_free()
+	await create_timer(.25).timeout
+	quit()
+
+func visible_text(node:Node)->String:
+	if node is CanvasItem and not node.visible:return ""
+	var s:String=node.text if node is Label or node is Button or node is LineEdit else ""
+	for child in node.get_children():s+=" "+visible_text(child)
+	return s
+
+func clear_of_ip()->bool:
+	var page:=visible_text(game.menu)
+	for part in ["127.0.0.1","UDP","router","UPnP","IP:","COPY IP","Network settings"]:
+		if part in page:return false
+	return not is_instance_valid(game.address_edit) and not is_instance_valid(game.internet_toggle)
+
+func run()->void:
+	var dir:=OS.get_environment("BUILDCADE_TEST_SAVES")
+	if dir.is_empty():return fail("isolated save folder required")
+	save=load("res://scripts/fort_save.gd")
+	save.test_directory=dir
+	game=load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	sdk=root.get_node("Buildcade")
+	if not sdk.edition or not clear_of_ip():return fail("title shows direct networking")
+	if not sdk.connected():
+		if not game.connection_buttons.get_child(0).disabled or not "sign in" in game.status_label.text:
+			return fail("offline guidance")
+		game._solo()
+		if not game.world.save_expedition("slot1"):return fail("offline save")
+		var original:int=game.world.expedition.seed_value
+		game._leave_game()
+		await process_frame;await process_frame
+		game.save_menu.open_panel(false)
+		game.save_menu.choose("slot1")
+		if game.world.expedition.seed_value!=original or not game.multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
+			return fail("offline restore")
+		await finish("offline");return
+	exchange=OS.get_environment("FORT_ROOM_TEST_DIR")
+	if exchange.is_empty():return fail("code exchange directory required")
+	is_host=OS.get_environment("FORT_ROOM_TEST_PLAYER")=="host"
+	if not await until(func():return not sdk.player.is_empty()):return fail("identity")
+	if not sdk.role.is_empty() or not game.room_code.visible:return fail("unexpected preselected room")
+	if is_host:
+		# Cancel before the create response. Its late success must not open a lobby.
+		game.connection_buttons.get_child(0).pressed.emit()
+		game.cancel_connection.pressed.emit()
+		if not await until(func():return not game.returning_to_menu and not sdk.busy()):return fail("cancel")
+		if game.lobby_active or not sdk.role.is_empty():return fail("stale room")
+		game.connection_buttons.get_child(0).pressed.emit()
+		if not await until(func():return game.lobby_active):return fail("host: "+game.status_label.text)
+		if sdk.code.length()!=10 or not sdk.code in visible_text(game.lobby) or not "COPY CODE" in visible_text(game.lobby):
+			return fail("room code and copy button")
+		var code:=FileAccess.open(exchange+"/invite",FileAccess.WRITE)
+		code.store_string(sdk.code)
+		code.close()
+	else:
+		game.room_code.text="127.0.0.1"
+		game.connection_buttons.get_child(1).pressed.emit()
+		if game.connecting or not "code" in game.status_label.text:return fail("accepted address")
+		game.room_code.text="0000000000"
+		game.connection_buttons.get_child(1).pressed.emit()
+		if not await until(func():return not game.connecting and not sdk.busy()):return fail("bad code")
+		if not "code" in game.status_label.text:return fail("invalid code guidance")
+		if not await until(func():return FileAccess.file_exists(exchange+"/invite")):return fail("invite")
+		game.room_code.text=FileAccess.get_file_as_string(exchange+"/invite").to_lower()
+		game.connection_buttons.get_child(1).pressed.emit()
+	if not await until(func():return game.player_info.size()==2):return fail("lobby: "+game.status_label.text)
+	if not clear_of_ip() or not "Buildcade" in visible_text(game.lobby):return fail("lobby guidance")
+	if not is_host:
+		game._lobby_pressed()
+		if not await until(func():return is_instance_valid(game.world) and game.world.players.size()==2):return fail("guest world")
+		var ack:=FileAccess.open(exchange+"/joined",FileAccess.WRITE)
+		ack.store_string(str(game.world.expedition.seed_value))
+		ack.close()
+		if not await until(func():return not is_instance_valid(game.world) and not game.returning_to_menu and not sdk.busy()):return fail("host departure")
+		if not "Buildcade" in game.status_label.text or not clear_of_ip():return fail("lost room guidance")
+		await finish("guest");return
+	if not await until(func():return game._crew_ready()):return fail("crew ready")
+	game._lobby_pressed()
+	if not await until(func():return game.ready_peers.size()==1 and FileAccess.file_exists(exchange+"/joined")):return fail("host world")
+	var original:int=game.world.expedition.seed_value
+	if str(original)!=FileAccess.get_file_as_string(exchange+"/joined"):return fail("world mismatch")
+	print("FORT SHARED WORLD ",original)
+	if not game.world.save_expedition("slot1"):return fail("host save")
+	var digest:=FileAccess.get_sha256(save.path("slot1"))
+	game._leave_game()
+	if not await until(func():return not game.returning_to_menu and not sdk.busy()):return fail("leave")
+	game.save_menu.open_panel(false)
+	game.save_menu.choose("slot1")
+	if not await until(func():return game.lobby_active):return fail("resume room")
+	if game.pending_save.is_empty() or sdk.role!="host":return fail("resume state")
+	game._lobby_pressed()
+	if game.world.expedition.seed_value!=original or FileAccess.get_sha256(save.path("slot1"))!=digest:
+		return fail("changed save or world")
+	var invite_button:Button=game.world.hud.menu.find_child("CopyRoomCode",true,false)
+	if not invite_button or not sdk.code in invite_button.text:return fail("late join code")
+	print("FORT RESTORE PASS ",original)
+	# Lose the relay while the host still has unsaved state.
+	await sdk._post("leave")
+	sdk._check_at=0
+	if not await until(func():return sdk.role.is_empty() and not sdk.busy()):return fail("relay loss")
+	if not is_instance_valid(game.world) or invite_button.visible or not game.world.save_expedition("slot2"):
+		return fail("cannot save after disconnect")
+	print("FORT DISCONNECT SAVE PASS")
+	game._leave_game()
+	if not await until(func():return not game.returning_to_menu and not sdk.busy()):return fail("close")
+	await finish("host")

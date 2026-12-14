@@ -1,5 +1,16 @@
 # Fort 50 · Connecting up to eight dwarves
 
+## Buildcade rooms
+
+1. Sign in and start Fort with **Play**. Everyone needs the same update. Keep the launcher open.
+2. Choose **Host Room**. Use **Copy Code** to send the ten-character code to friends. During an expedition, press **Esc** to copy it again.
+3. Friends paste the code in Fort, choose **Join Room**, then **Ready Up**. The host chooses **Start Expedition**. A room selected in Buildcade opens automatically.
+4. To continue a saved world, choose your previous dwarf and **Load Expedition**. Leave **Host a private Buildcade room** checked for co-op or clear it to resume solo. The host keeps the expedition save.
+
+If the room disconnects, the host can save and exit. Sign back in, reopen Fort through the launcher and share the new room code. Solo and local saves work offline. If you see address and port controls, check that you launched the updated Buildcade edition.
+
+## Standalone LAN and direct connections
+
 1. Extract the ZIP on every PC. Everyone must run Fort 50. Older builds use different networking messages. One host and seven guests can play together.
 2. On the host, open Network settings, choose a UDP port (default 24567) and click Host Fort. Leave the lobby open.
 3. In the lobby, pick the IP for the adapter actually connected to your home network, usually Ethernet or Wi-Fi. Copy IP copies just the address. VirtualBox, Hyper-V, WSL, and VPN adapters can have different, unusable addresses for your other PC.

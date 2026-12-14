@@ -3,7 +3,8 @@ extends Node
 const WorldScript = preload("res://scripts/world.gd")
 const InternetScript = preload("res://scripts/fort_internet.gd")
 const BUILD_VERSION := GameData.VERSION
-
+const RelayScript = preload("res://scripts/fort_buildcade.gd")
+@onready var relay:RelayScript = get_node("/root/Buildcade")
 var menu:Control
 var status_label:Label
 var address_edit:LineEdit
@@ -39,9 +40,11 @@ var public_copy: Button
 var transport_connected := false
 var pending_save:Dictionary={}
 var save_menu:FortSaveMenu
+var room_code:LineEdit
+var recovered_save := false
 
 func _process(_delta: float) -> void:
-	if connecting and Time.get_ticks_msec() > connection_deadline:
+	if connecting and connection_deadline>0 and Time.get_ticks_msec() > connection_deadline:
 		_on_connection_failed()
 
 func _ready() -> void:
@@ -62,7 +65,10 @@ func _ready() -> void:
 	_build_menu()
 	save_menu=FortSaveMenu.new();save_menu.main=self;add_child(save_menu)
 	get_tree().auto_accept_quit=false
-	if "--autohost" in OS.get_cmdline_user_args():
+	relay.room_lost.connect(_relay_lost)
+	if relay.edition:
+		if not relay.launch_role.is_empty():_open_room.call_deferred("launch")
+	elif "--autohost" in OS.get_cmdline_user_args():
 		_host.call_deferred()
 	elif "--autojoin" in OS.get_cmdline_user_args():
 		_join.call_deferred()
@@ -83,14 +89,16 @@ func _notification(what:int)->void:
 		if internet:internet.stop()
 		get_tree().quit()
 
-func load_expedition(slot:String)->void:
+func load_expedition(slot:String,solo:=false)->void:
 	if is_instance_valid(world) or lobby_active or connecting:return
 	var result:=FortSave.read_slot(slot)
 	if result.error!="":status_label.text="Load failed: "+result.error;return
 	pending_save=result.data
-	_host()
-	if not lobby_active:pending_save={};return
-	if result.get("recovered",false):internet_label.text+="\nRecovered the previous backup checkpoint."
+	recovered_save=result.get("recovered",false)
+	if relay.edition and (solo or not relay.connected()):
+		_solo()
+		if recovered_save:world.show_toast("Recovered the previous backup checkpoint.")
+	else:_host()
 
 func save_and_leave()->void:
 	if not is_instance_valid(world) or not multiplayer.is_server():return
@@ -217,6 +225,73 @@ func _build_menu() -> void:
 	class_description.add_theme_font_size_override("font_size",16)
 	entry_screen.add_child(class_description)
 	_on_class_selected(0)
+	if relay.edition:
+		if not relay.player_name.is_empty():name_edit.text=relay.player_name
+		var badge:=Label.new()
+		badge.text="BUILDCADE    /    PRIVATE ROOMS" if relay.connected() else "BUILDCADE    /    OFFLINE"
+		badge.add_theme_font_size_override("font_size",12)
+		badge.add_theme_color_override("font_color",FortInterface.GOLD)
+		stack.add_child(badge)
+		room_code=LineEdit.new()
+		room_code.placeholder_text="Joining? Paste a room code"
+		room_code.custom_minimum_size.y=40
+		room_code.max_length=32
+		room_code.text_submitted.connect(func(_value:String):_join())
+		stack.add_child(room_code)
+		room_code.visible=relay.connected()
+	else:_direct_settings(stack)
+	var solo_button:=_button("PLAY SOLO",Color("bb8037"))
+	FortInterface.action(solo_button,true)
+	solo_button.pressed.connect(_solo)
+	stack.add_child(solo_button)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	connection_buttons = row
+	stack.add_child(row)
+	var host_button := _button("HOST ROOM" if relay.edition else "HOST FORT", Color("337b83"))
+	host_button.pressed.connect(_host)
+	row.add_child(host_button)
+	var join_button := _button("JOIN ROOM" if relay.edition else "JOIN CREW", Color("337b83"))
+	join_button.pressed.connect(func():
+		if not relay.edition and not network_options.button_pressed:
+			network_options.button_pressed=true
+			address_edit.grab_focus()
+			status_label.text="Enter the host address, then press Join Crew."
+		else:_join())
+	row.add_child(join_button)
+	if relay.edition and not relay.connected():
+		host_button.disabled=true
+		join_button.disabled=true
+		host_button.tooltip_text=relay.OFFLINE
+		join_button.tooltip_text=relay.OFFLINE
+	var load_button:=Button.new()
+	load_button.text="LOAD EXPEDITION"
+	load_button.add_theme_color_override("font_color",FortInterface.GOLD)
+	load_button.add_theme_stylebox_override("normal",FortInterface.banner(Color("#112436ed"),Color("#98794d")))
+	load_button.custom_minimum_size.y=40
+	stack.add_child(load_button)
+	load_button.pressed.connect(func():save_menu.open_panel(false))
+	row.visibility_changed.connect(func():
+		solo_button.visible=not connecting
+		load_button.visible=not connecting)
+	status_label = Label.new()
+	status_label.text = "FORT %s    ·    Solo or co-op with up to eight dwarves." % BUILD_VERSION
+	if relay.edition:
+		status_label.text="Host a room to get a code, or enter a friend’s code to join. Keep Buildcade open while playing." if relay.connected() else relay.OFFLINE
+	status_label.add_theme_font_size_override("font_size",13)
+	status_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status_label.add_theme_color_override("font_color", Color("a9bac3"))
+	stack.add_child(status_label)
+	cancel_connection = Button.new()
+	cancel_connection.text = "Cancel connection"
+	cancel_connection.pressed.connect(func(): _leave_game("Connection cancelled."))
+	stack.add_child(cancel_connection)
+	cancel_connection.hide()
+
+	status_label.custom_minimum_size.y=46
+
+func _direct_settings(stack:VBoxContainer)->void:
 	network_options=Button.new()
 	network_options.text="Network settings    +    Address and port"
 	network_options.toggle_mode=true
@@ -249,49 +324,6 @@ func _build_menu() -> void:
 		network_options.text="Network settings    −    Hide" if on else "Network settings    +    Address and port"
 		endpoint.visible=on
 		internet_toggle.visible=on)
-	var solo_button:=_button("PLAY SOLO",Color("bb8037"))
-	FortInterface.action(solo_button,true)
-	solo_button.pressed.connect(_solo)
-	stack.add_child(solo_button)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	connection_buttons = row
-	stack.add_child(row)
-	var host_button := _button("HOST FORT", Color("337b83"))
-	host_button.pressed.connect(_host)
-	row.add_child(host_button)
-	var join_button := _button("JOIN CREW", Color("337b83"))
-	join_button.pressed.connect(func():
-		if not network_options.button_pressed:
-			network_options.button_pressed=true
-			address_edit.grab_focus()
-			status_label.text="Enter the host address, then press Join Crew."
-		else:_join())
-	row.add_child(join_button)
-	var load_button:=Button.new()
-	load_button.text="LOAD EXPEDITION"
-	load_button.add_theme_color_override("font_color",FortInterface.GOLD)
-	load_button.add_theme_stylebox_override("normal",FortInterface.banner(Color("#112436ed"),Color("#98794d")))
-	load_button.custom_minimum_size.y=40
-	stack.add_child(load_button)
-	load_button.pressed.connect(func():save_menu.open_panel(false))
-	row.visibility_changed.connect(func():
-		solo_button.visible=not connecting
-		load_button.visible=not connecting)
-	status_label = Label.new()
-	status_label.text = "FORT %s    ·    Solo or co-op with up to eight dwarves." % BUILD_VERSION
-	status_label.add_theme_font_size_override("font_size",13)
-	status_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status_label.add_theme_color_override("font_color", Color("a9bac3"))
-	stack.add_child(status_label)
-	cancel_connection = Button.new()
-	cancel_connection.text = "Cancel connection"
-	cancel_connection.pressed.connect(func(): _leave_game("Connection cancelled."))
-	stack.add_child(cancel_connection)
-	cancel_connection.hide()
-
-	status_label.custom_minimum_size.y=46
 
 func _menu_layer(shader:Shader)->void:
 	var layer:=ColorRect.new()
@@ -444,13 +476,52 @@ func _solo()->void:
 	lobby_active=true
 	_start_match()
 
+func _open_room(action:String,invite:="")->void:
+	if is_instance_valid(world) or lobby_active or connecting or returning_to_menu:return
+	if not relay.connected():
+		status_label.text=relay.OFFLINE
+		pending_save={}
+		return
+	connecting=true
+	connection_deadline=0
+	connection_buttons.hide();cancel_connection.show();room_code.hide()
+	status_label.text="Creating a private Buildcade room…" if action=="create" else "Connecting to the Buildcade room…"
+	var reason:String=await relay.open_room(action,invite)
+	if not is_inside_tree() or not connecting or returning_to_menu:return
+	connecting=false
+	if reason!="":
+		pending_save={}
+		cancel_connection.hide();connection_buttons.show();room_code.show()
+		status_label.text=reason
+		return
+	session_port=relay.port
+	if relay.role=="host":_start_host()
+	else:_start_client(relay.LOOPBACK)
+
+func _relay_lost()->void:
+	if is_instance_valid(world) and multiplayer.is_server():
+		# Keep the host's expedition alive so it can be saved normally.
+		relay.leave()
+		world.show_toast("Buildcade disconnected. Save and exit, then reopen Fort to host again.",10.)
+	else:_leave_game(relay.LOST)
+
 func _host() -> void:
 	if is_instance_valid(world) or lobby_active or connecting:return
+	if relay.edition:
+		_open_room("create")
+		return
 	session_port = int(port_edit.value)
+	_start_host()
+
+func _start_host()->void:
 	var peer := ENetMultiplayerPeer.new()
-	peer.set_bind_ip("*")
+	peer.set_bind_ip(relay.LOOPBACK if relay.edition else "*")
 	var error := peer.create_server(session_port, GameData.MAX_PLAYERS - 1)
 	if error != OK:
+		pending_save={}
+		if relay.edition:
+			_leave_game("Could not start the room. Close other copies of Fort and try hosting again.")
+			return
 		status_label.text = "Could not host on UDP %d: %s. Try another port." % [session_port, error_string(error)]
 		return
 	multiplayer.multiplayer_peer = peer
@@ -458,6 +529,7 @@ func _host() -> void:
 	lobby_active = true
 	transport_connected = false
 	_show_lobby()
+	if relay.edition:return
 	if internet_toggle.button_pressed: internet.start(session_port)
 	else: internet.stop()
 	print("FORT_NET listening UDP ", session_port, " build ", BUILD_VERSION)
@@ -482,6 +554,15 @@ static func parse_endpoint(text: String, fallback_port: int) -> Dictionary:
 
 func _join() -> void:
 	if is_instance_valid(world) or lobby_active or connecting:return
+	if relay.edition:
+		if not relay.connected():status_label.text=relay.OFFLINE;return
+		var invite:=room_code.text.strip_edges().to_upper()
+		if invite.length()!=10 or invite[0] in ["+","-"] or not invite.is_valid_hex_number(false):
+			status_label.text="Enter the 10-character code from the host’s Buildcade lobby."
+			room_code.grab_focus()
+			return
+		_open_room("join",invite)
+		return
 	var endpoint := parse_endpoint(address_edit.text, int(port_edit.value))
 	if endpoint.is_empty():
 		status_label.text = "Enter a valid host IP or IP:port. Use [IPv6]:port for IPv6, and 127.0.0.1 only on this PC."
@@ -489,9 +570,14 @@ func _join() -> void:
 	var address: String = endpoint.address
 	session_port = int(endpoint.port)
 	address_edit.text = address; port_edit.value = session_port
+	_start_client(address)
+
+func _start_client(address:String)->void:
 	var peer := ENetMultiplayerPeer.new()
+	if relay.edition:peer.set_bind_ip(relay.LOOPBACK)
 	var error := peer.create_client(address, session_port)
 	if error != OK:
+		if relay.edition:_leave_game(relay.LOST);return
 		status_label.text = "Could not start connection: %s" % error_string(error)
 		return
 	multiplayer.multiplayer_peer = peer
@@ -499,6 +585,9 @@ func _join() -> void:
 	transport_connected = false
 	connection_deadline = Time.get_ticks_msec() + 15000
 	connection_buttons.hide(); cancel_connection.show()
+	if relay.edition:
+		status_label.text="Joining through Buildcade… Keep the launcher open."
+		return
 	status_label.text = "Contacting %s : UDP %d (15s timeout)...\nHost must be in a lobby or game running Fort %s." % [address, session_port, BUILD_VERSION]
 	print("FORT_NET contacting ", address, " UDP ", session_port, " build ", BUILD_VERSION)
 
@@ -526,12 +615,28 @@ func _show_lobby() -> void:
 	var title := Label.new(); title.text = "CREW LOBBY  /  FORT " + BUILD_VERSION; FortInterface.heading(title,24); stack.add_child(title)
 	var address := Label.new()
 	address.add_theme_font_size_override("font_size",15)
-	if multiplayer.is_server():
+	if relay.edition:
+		address.text="Buildcade relay  ·  Share the code below or invite friends in the launcher." if multiplayer.is_server() else "Connected through Buildcade  ·  Ready up when you’re set."
+	elif multiplayer.is_server():
 		address.text = "UDP %d   ·   Share your local address with players on the same network. For internet play, use the public address." % session_port
 		if lan_endpoints().is_empty():address.text += "\nNo LAN IPv4 address found. Check your network connection."
 	else: address.text = "CONNECTED TO %s  /  UDP %d\nChoose Ready. The host starts when the crew is ready." % [address_edit.text, session_port]
 	stack.add_child(address)
-	if multiplayer.is_server() and not lan_endpoints().is_empty():
+	if relay.edition and multiplayer.is_server():
+		var invite_row:=HBoxContainer.new()
+		stack.add_child(invite_row)
+		var invite:=Label.new()
+		invite.text="ROOM CODE    "+relay.code
+		invite.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		FortInterface.heading(invite,22)
+		invite_row.add_child(invite)
+		var copy_code:=Button.new()
+		copy_code.text="COPY CODE"
+		copy_code.pressed.connect(func():
+			DisplayServer.clipboard_set(relay.code)
+			copy_code.text="COPIED")
+		invite_row.add_child(copy_code)
+	elif not relay.edition and multiplayer.is_server() and not lan_endpoints().is_empty():
 		var address_row := HBoxContainer.new();stack.add_child(address_row)
 		var picker := OptionButton.new();picker.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		for entry in lan_endpoints():picker.add_item(entry)
@@ -539,7 +644,7 @@ func _show_lobby() -> void:
 		var copy := Button.new();copy.text="COPY IP";address_row.add_child(copy)
 		copy.pressed.connect(func():DisplayServer.clipboard_set(picker.get_item_text(picker.selected).get_slice("  —  ",0)))
 	internet_label = null; public_copy = null
-	if multiplayer.is_server():
+	if not relay.edition and multiplayer.is_server():
 		var internet_row := HBoxContainer.new(); stack.add_child(internet_row)
 		internet_label = Label.new()
 		internet_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -558,6 +663,8 @@ func _show_lobby() -> void:
 	lobby_roster = GridContainer.new();lobby_roster.columns=2;lobby_roster.add_theme_constant_override("h_separation",20);lobby_roster.add_theme_constant_override("v_separation",4);stack.add_child(lobby_roster)
 	var note := Label.new()
 	note.text = "Allow THIS Fort.exe in Windows Firewall. Router mapping does not bypass the firewall.\nPublic-IP tests need a player on another internet connection. No relay / CGNAT bypass."
+	if relay.edition:note.text="Keep Buildcade open while playing. The host starts when everyone is ready."
+	if recovered_save and not pending_save.is_empty():note.text+="\nRecovered the previous backup checkpoint."
 	note.add_theme_font_size_override("font_size",13); note.modulate = FortInterface.MUTED; stack.add_child(note)
 	var row := HBoxContainer.new(); stack.add_child(row)
 	lobby_action = _button("", Color("337b83")); row.add_child(lobby_action)
@@ -568,6 +675,7 @@ func _show_lobby() -> void:
 	_refresh_lobby()
 
 func _refresh_internet() -> void:
+	if relay.edition:return
 	if is_instance_valid(internet_label): internet_label.text = internet.status
 	if is_instance_valid(public_copy): public_copy.disabled = not FortInternet.public_ipv4(internet.external_address)
 	print("FORT_NET router: ", internet.status)
@@ -753,6 +861,9 @@ func _on_peer_disconnected(peer_id:int) -> void:
 	elif multiplayer.is_server() and lobby_active:_sync_lobby()
 
 func _on_connection_failed() -> void:
+	if relay.edition:
+		_leave_game("The host didn’t respond. Keep Buildcade open, check both game versions and try joining again.")
+		return
 	var reason := "Host not reached on UDP %d. Check host router mapping, matching IP/port and this Fort.exe's firewall permission." % session_port
 	if transport_connected:
 		reason = "Host reached, but lobby registration timed out. Both PCs must run Fort %s. Check the host log for RPC errors." % BUILD_VERSION
@@ -760,11 +871,13 @@ func _on_connection_failed() -> void:
 	_leave_game(reason)
 
 func _on_server_disconnected() -> void:
-	_leave_game("The host closed the fort.")
+	_leave_game(relay.LOST if relay.edition else "The host closed the fort.")
 
 func _leave_game(reason:="Returned to title.") -> void:
 	if returning_to_menu:return
 	returning_to_menu=true
+	if relay.edition:relay.leave()
+	recovered_save=false
 	pending_save={}
 	if save_menu:save_menu.panel.hide()
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
@@ -785,7 +898,8 @@ func _leave_game(reason:="Returned to title.") -> void:
 	await get_tree().process_frame
 	if not is_inside_tree():return
 	_build_menu()
-	address_edit.text = old_address; port_edit.value = session_port
+	if not relay.edition:
+		address_edit.text = old_address; port_edit.value = session_port
 	status_label.text = reason
 	returning_to_menu=false
 

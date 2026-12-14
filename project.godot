@@ -5,6 +5,9 @@ config/description="A solo and eight-player cooperative dwarf survival game"
 run/main_scene="res://scenes/main.tscn"
 config/icon="res://icon.svg"
 
+[autoload]
+Buildcade="*res://scripts/fort_buildcade.gd"
+
 [display]
 window/size/viewport_width=1280
 window/size/viewport_height=720

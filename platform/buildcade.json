@@ -1,0 +1,10 @@
+{
+  "api": 1,
+  "port": 24567,
+  "capacity": 8,
+  "cloudSaves": {
+    "root": "Godot",
+    "folder": "Fort/expeditions",
+    "files": ["slot1.fortsave","slot2.fortsave","slot3.fortsave","autosave.fortsave","exit.fortsave"]
+  }
+}

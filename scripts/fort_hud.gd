@@ -169,6 +169,16 @@ func _ready() -> void:
 			var bus:=AudioServer.get_bus_index(bus_title)
 			if bus>=0:AudioServer.set_bus_volume_db(bus,linear_to_db(maxf(value/.8,.0001)));AudioServer.set_bus_mute(bus,value<=0.0))
 	fps_toggle=CheckButton.new();fps_toggle.text="Show FPS counter";fps_toggle.tooltip_text="Display this computer's frames per second. Saved locally.";settings.add_child(fps_toggle)
+	var relay:=get_node("/root/Buildcade")
+	if relay.role=="host":
+		var invite:=Button.new()
+		invite.name="CopyRoomCode"
+		invite.text="Copy room code   ·   "+relay.code
+		invite.pressed.connect(func():
+			DisplayServer.clipboard_set(relay.code)
+			invite.text="Code copied   ·   "+relay.code)
+		relay.room_lost.connect(invite.hide)
+		settings.add_child(invite)
 	var exit_button:=Button.new();exit_button.text="Leave fort";exit_button.custom_minimum_size.y=44;exit_button.pressed.connect(func():world.return_to_menu.emit("Returned to title."));stack.add_child(exit_button)
 	if multiplayer.is_server():
 		var save_button:=Button.new();save_button.text="Save expedition…";save_button.custom_minimum_size.y=40;stack.add_child(save_button);stack.move_child(save_button,stack.get_child_count()-2)

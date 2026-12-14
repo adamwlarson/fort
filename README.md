@@ -4,6 +4,10 @@ A playable Godot co-op survival build for one to eight dwarves. Gather by day, r
 
 ## Play
 
+**Fort 50 on Buildcade** · Sign in and press **Play**. Choose **Host Room** and copy the room code. Friends paste the code into Fort and choose **Join Room**. You can also join directly from the launcher. Keep Buildcade open during play. See [co-op and save help](NETWORK_HELP.md).
+
+To export this edition with Godot 4.5.2, run `tests/export_buildcade.ps1`. Keep `build/Buildcade/buildcade.json` next to `Fort.exe`. Fort now includes the native integration, so skip the older SDK example that patches the export source. For a packaged test with a local Buildcade checkout, run `tests/run_buildcade.ps1 -BuildcadePath <checkout>` with Go, Node and Buildcade's test dependencies installed. It runs the launcher's own room test and an additional normal Play test using isolated accounts and save folders.
+
 **Fort 40 · Hearth & Home** adds furnished cottages, the Gilded Stag tavern, personal beds and storage, fishing, kitchen gardens, brewing and stable families. Press **O** to furnish a room, go fishing or play music. Visit a station with **E**. [Controls and recipes](RELEASE_NOTES_40.md) · [In-game captures and test notes](design/hearth-review/art40/PLAYTEST.md)
 
 **Fort 39 · The Living Roads** adds lasting village alliances, repeatable jobs and roadside encounters. Press **N** to track Bramblewick, **E** at its noticeboard for work, and **Tab** for runes and recurring crew caches. Dwarves can keep leveling past 60. [What's new and how to play](RELEASE_NOTES_39.md) · [In-game captures and playtest](design/hearth-review/art39/PLAYTEST.md)
@@ -66,13 +70,15 @@ Fort 10 adds automatic UPnP router mapping, public-IP sharing and clearer connec
 
 Fort 9 adds eight hearth tiers, five seeded random biomes, endless nights and milestone bosses, three gathering pets, seven weapons, three towers, new raiders, random day events, building salvage, stronger physical hammer knockback, and safe resource respawns. See [RELEASE_NOTES_9.md](RELEASE_NOTES_9.md) for recipes and rules. The earlier solo/co-op balance support remains.
 
-Run `build/Fort36/Fort.exe` or extract `build/Fort36-Windows.zip` and run `Fort.exe`. The executable includes the game data. Alternatively, open `project.godot` in Godot 4.5.2 and press F5.
+### Standalone direct connections
 
-Choose **Play Solo** to stay offline. For multiplayer, everyone must run **Fort 36**. The host chooses a UDP port (default **24567**) and selects **Host Fort** to open a lobby. For LAN play, share the active Ethernet/Wi-Fi address using **Copy IP**. For internet play, open **Network settings** and enable **Internet hosting** before hosting, wait for router status, then use **Copy Public IP**. Others enter that IP and the same port (or paste `IP:port`), select **Join Crew**, then **Ready Up**. The host selects **Start Expedition** when everyone is ready. One host plus up to seven guests can play. Character slots are unique: if your choice is taken, the host assigns a free one. There are four ability roles, with two character choices per role. Late joining a running expedition is supported.
+Run the standalone `Fort.exe` or open `project.godot` in Godot 4.5.2 and press F5. The following networking steps apply to the standalone edition.
+
+Choose **Play Solo** to stay offline. For multiplayer, everyone must run the same build. The host chooses a UDP port (default **24567**) and selects **Host Fort** to open a lobby. For LAN play, share the active Ethernet/Wi-Fi address using **Copy IP**. For internet play, open **Network settings** and enable **Internet hosting** before hosting, wait for router status, then use **Copy Public IP**. Others enter that IP and the same port (or paste `IP:port`), select **Join Crew**, then **Ready Up**. The host selects **Start Expedition** when everyone is ready. One host plus up to seven guests can play. Character slots are unique: if your choice is taken, the host assigns a free one. There are four ability roles, with two character choices per role. Late joining a running expedition is supported.
 
 - Same PC: join `127.0.0.1`.
 - Same LAN: join the host's local IPv4 address.
-- Internet: When enabled, Fort requests a router mapping for the **chosen UDP port** through UPnP. If unavailable, manual UDP forwarding is still needed. Players join the host's public IPv4 address. Mapping does not bypass Windows Firewall, double NAT or carrier-grade NAT; there is no relay or matchmaking.
+- Internet: When enabled, Fort requests a router mapping for the **chosen UDP port** through UPnP. If unavailable, manual UDP forwarding is still needed. Players join the host's public IPv4 address. Mapping does not bypass Windows Firewall, double NAT or carrier-grade NAT; standalone connections do not use the Buildcade relay.
 
 Connection attempts can be cancelled. Contacting the host and registering in its lobby each have a separate 15-second deadline and error message. **127.0.0.1 means this computer**, not another computer on your Wi-Fi. See `NETWORK_HELP.md` for troubleshooting and a read-only diagnostic script. A version in a new folder needs a firewall rule for that exact executable path. The game never changes Windows Firewall; enabling internet hosting requests a router UDP mapping and removes it on normal leave/exit. Leave the option off for LAN play or manual forwarding.
 
