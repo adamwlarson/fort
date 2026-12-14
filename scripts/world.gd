@@ -511,6 +511,7 @@ func _process(delta:float) -> void:
 	gates.tick(delta)
 	pieces.tick(delta)
 	roads.trails.art.animate(delta)
+	expedition.tales.animate(delta)
 	_update_resource_focus()
 	lap=_lap("scene",lap)
 	_animate_enemies(delta)
@@ -847,6 +848,7 @@ func _interact(id:int,held:=false,gate_id:=-1,gate_revision:=-1)->void:
 		return
 	if roads.interact(id,held):return
 	if FortPieces.Guilds.interact(self,id,held):return
+	if not held and expedition.tales.interact(id):return
 	if expedition.interact(id) or progression.interact(id) or encounters.interact(id):return
 	var castle_key:=castle.nearest(p.position)
 	if castle_key!="" and castle.rooms[castle_key].task!="":castle.work(id,castle_key);return
@@ -2087,6 +2089,8 @@ func context_prompt(p:FortPlayer)->String:
 
 	for record in castle.perimeter.get("segments",{}).values():
 		if not defenses.has(int(record.id)) and p.position.distance_to(record.pos)<4:return FortGlyphs.t("HOLD R   Rebuild wall breach   6{stone}  2{wood}")
+	var sky_prompt:=expedition.tales.prompt(p.position)
+	if not sky_prompt.is_empty():return sky_prompt
 	var wonder:=expedition.realms.nearby(p.position)
 	if not wonder.is_empty() and not expedition.realms.marks.has(wonder.rare):return "E   Bind %s   ·   +5 shared %s and a relic design"%[expedition.realms.NAMES[wonder.rare],GameData.resource_name(wonder.rare)]
 	var station:=FortPieces.Guilds.nearest(self,p.position)

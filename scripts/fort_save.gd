@@ -69,6 +69,7 @@ static func validate(data:Variant)->String:
 	if not FortWorld.Home.valid(s.get("home",{})):return "Invalid home or household inventory"
 	for id in s.get("roads",{}).get("rank",{}):
 		if int(id)-5>int(s.hearth_level):return "Village beyond the frontier"
+	if not FortExpedition.Tales.valid(s.expedition.get("tales",{})):return "Invalid sky tale progress"
 	var wonders:Variant=s.expedition.get("wonders",[])
 	if not wonders is Array or wonders.size()>5:return "Invalid wonder designs"
 	for mark in wonders:

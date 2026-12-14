@@ -22,7 +22,8 @@ static func clump_mesh()->ArrayMesh:
 static func clear(_world:FortWorld,p:Vector3,inner:float)->bool:
 	if inner>=20 and _world.expedition and FortTerrain.reserved(p,_world.expedition.seed_value):return false
 	if p.length()<12 or (absf(p.x)<10.4 and absf(p.z)<10.4):return false
-	if inner<20 and FortLandscape.trail_distance(p)<2.1:return false
+	# The ground shader carries the four wheel tracks all the way to the keep.
+	if inner<20 and (minf(absf(p.x),absf(p.z))<1.95 or FortLandscape.trail_distance(p)<2.1):return false
 	if inner>=20 and (absf(p.x)<3.4 or absf(p.z)<3.4):return false
 	return true
 

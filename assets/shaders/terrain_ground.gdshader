@@ -2,6 +2,7 @@ shader_type spatial;
 // Fort 30 terrain: meadow, biome rings and trails painted by position, then rock on
 // steep faces, scree below it, snow on the high peaks, worn earth on levelled ground
 // and the glowing ward line that marks the frontier.
+uniform vec2 weather = vec2(0.);
 uniform float ward_radius = 73.0;
 uniform float water_level = -4.0;
 uniform vec3 ring_color[5] : source_color;
@@ -150,6 +151,12 @@ void fragment(){
     vec3 fine_normal=normalize(n+vec3(fbm(p*1.3-vec2(e,0.0))-fbm(p*1.3+vec2(e,0.0)),0.0,fbm(p*1.3-vec2(0.0,e))-fbm(p*1.3+vec2(0.0,e)))*bump);
     NORMAL=normalize((VIEW_MATRIX*vec4(fine_normal,0.0)).xyz);
     ROUGHNESS=mix(1.0,.72,snow);
+    // Patches of sleet and rain pool in shallow pockets. Preserve the road edge.
+    float pocket = (1.-rocky)*(1.-path*.85)*smoothstep(.28,.7,broad+.19*detail)*(1.-veil);
+    float damp = weather.x*(.36+pocket*.64);
+    ALBEDO *= 1.-damp*.21;
+    ALBEDO = mix(ALBEDO,vec3(.74,.85,.96),weather.y*pocket*.68);
+    ROUGHNESS *= 1.-damp*.72;
     // The ward: a thin line of light where the frontier ends.
     float line=1.0-smoothstep(.10,.34,abs(r-ward_radius));
     ALBEDO=mix(ALBEDO,vec3(.45,.71,.65),line*.85);

@@ -8,6 +8,9 @@ void vertex() {
 #ifdef FORT_CROWD
     pose_crowd(VERTEX, NORMAL, INSTANCE_CUSTOM.x, vec4(UV2.x), vec4(1.,0.,0.,0.));
 #endif
+#ifdef FORT_SKY_TALE
+    animate_sky(VERTEX, TIME);
+#endif
     pos = VERTEX;
     paint = OUTPUT_IS_SRGB ? pow(COLOR.rgb, vec3(0.4545)) : COLOR.rgb;
 }
@@ -44,5 +47,8 @@ void fragment(){
     EMISSION += min(1.,building)*pigment*sheen*(.215+.075*broad)*(1.-heat);
     EMISSION += vec3(.245,.105,.024)*spill*step(1.5,building);
     EMISSION += windup*vec3(1.,.315,.06)*(.21*edge+.13*paint.r+.44*heat);
+#ifdef FORT_SKY_TALE
+    EMISSION += sky_light * (heat*.56 + edge*.26) * radiance;
+#endif
     EMISSION += heat*vec3(.07,.032,.005)*edge;
 }

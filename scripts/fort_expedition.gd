@@ -8,6 +8,8 @@ const BIOMES := [
 	{"name":"GLACIER REACH","color":Color("#8eaeb5"),"asset":"biome_glacier","resources":["crystal","iron","crystal","stone"],"rare":"frost"},
 	{"name":"ANCIENT GARDENS","color":Color("#61745c"),"asset":"biome_gardens","resources":["aether","wood","stone","crystal"],"rare":"bloom"},
 ]
+const Tales:=preload("res://scripts/fort_sky_tales.gd")
+var tales:Tales
 var realms:=preload("res://scripts/fort_realms.gd").new()
 var world:FortWorld
 var seed_value:=0
@@ -69,7 +71,7 @@ func update_bell()->void:
 const CACHE_POS:=Vector3(14,0,-14)
 
 func _init(w:FortWorld)->void:
-	world=w;rng.randomize();seed_value=rng.randi();configure(seed_value)
+	world=w;tales=Tales.new(w);rng.randomize();seed_value=rng.randi();configure(seed_value)
 func configure(value:int)->void:
 	seed_value=value;rng.seed=value;order=[0,1,2,3,4]
 	if world.director and not world.is_night and world.multiplayer.is_server():world.director.forecast()
@@ -78,7 +80,7 @@ func configure(value:int)->void:
 	# The land depends on the seed; rebuild it at once rather than on the next frame.
 	if world and world.castle and world.hud:FortGround.ensure(world)
 func state()->Dictionary:
-	return {"wonders":realms.marks.keys(),"bell":bell,"casting":casting_found,"bell_side":bell_side,"seed":seed_value,"terrain_enabled":terrain_enabled,"event":event_name,"revision":event_revision,"time":event_time,"claimed":event_claimed,"boss_night":boss_night,"bosses_defeated":bosses_defeated,"attune":attune.duplicate()}
+	return {"tales":tales.progress.duplicate(),"wonders":realms.marks.keys(),"bell":bell,"casting":casting_found,"bell_side":bell_side,"seed":seed_value,"terrain_enabled":terrain_enabled,"event":event_name,"revision":event_revision,"time":event_time,"claimed":event_claimed,"boss_night":boss_night,"bosses_defeated":bosses_defeated,"attune":attune.duplicate()}
 func receive(data:Dictionary)->void:
 	if data.is_empty():return
 	terrain_enabled=bool(data.get("terrain_enabled",true))
@@ -87,6 +89,7 @@ func receive(data:Dictionary)->void:
 		if kind in GameData.RARE:attune[kind]=maxi(int(attune.get(kind,0)),clampi(int(data.attune[kind]),0,FortAttune.MAX_RANK))
 	if int(data.revision)<event_revision:return
 	realms.read_marks(data)
+	tales.receive(data.get("tales",{}))
 	var prior_bell:=bell
 	bell=clampi(int(data.get("bell",0)),0,Bell.SALVAGED)
 	bell_side=clampi(int(data.get("bell_side",0)),0,3)

@@ -186,7 +186,7 @@ func _process(delta:float)->void:
 	if music:
 		if world.ended:music.play("title",-15.0,5.0)
 		elif night:music.play("night",-11.0,3.5)
-		else:music.play("day",-15.0,7.0)
+		else:music.play(world.expedition.tales.weather.score,-15.0,5.0)
 	if dwarf==null:return
 	# Things the local dwarf remarks on.
 	var full:=dwarf.total_carried()>=dwarf.carry_limit

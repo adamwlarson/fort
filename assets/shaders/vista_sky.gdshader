@@ -8,6 +8,9 @@ uniform vec3 horizon_color : source_color = vec3(0.71, 0.83, 0.92);
 uniform vec3 ground_color : source_color = vec3(0.30, 0.38, 0.36);
 uniform vec3 cloud_color : source_color = vec3(1.0, 0.98, 0.94);
 uniform vec3 cloud_shade : source_color = vec3(0.56, 0.63, 0.76);
+uniform int voyages = 0;
+uniform bool shower = false;
+uniform float overcast = 0.0;
 uniform float night = 0.0;
 uniform float dusk = 0.0;
 uniform float cloud_cover = 0.5;
@@ -181,6 +184,41 @@ void sky() {
 		float cirrus = smoothstep(0.56, 0.8, wisps) * smoothstep(0.1, 0.4, d.y) * 0.34;
 		vec3 thin = mix(vec3(1.0), vec3(1.0, 0.70, 0.52), dusk);
 		col = mix(col, thin * mix(1.0, 0.16, night), cirrus * (1.0 - c));
+	}
+	col = mix(col,vec3(.21,.30,.43)*(.37+.63*max(0.,d.y))+.34*col,overcast*.52*day);
+	if (!AT_CUBEMAP_PASS && night>.01 && d.y>.12) {
+		// Ten points of a compass rose above the north road, one per discovery.
+		if (voyages>0 && d.z<-.45 && abs(d.x)<.36) {
+			vec2 local=vec2(d.x,d.y-.53);
+			vec2 prev=vec2(0.);
+			for(int j=0; j<=10; j++) {
+				if(j>voyages || (j==voyages && voyages<10)) break;
+				float a=float(j)*.62831853;
+				vec2 point=vec2(sin(a),cos(a))*(j%2==0 ? .174 : .08);
+				vec2 v=local-point;
+				float radius=length(v);
+				float sparkle=exp(-radius*178.)+exp(-min(abs(v.x),abs(v.y))*840.-radius*62.);
+				float light=sparkle*(1.45+.39*sin(TIME*1.2+float(j)));
+				if(j>0){
+					vec2 edge=prev-point;
+					light+=.31*exp(-length(v-edge*clamp(dot(v,edge)/dot(edge,edge),0.,1.))*590.);
+				}
+				col+=vec3(1.,.79,.39)*night*light;
+				prev=point;
+			}
+		}
+		if(shower && d.z<-.25){
+			for(int j=0; j<7; j++){
+				float clock=TIME*(.28+.021*float(j))+float(j)*.37;
+				vec2 seed=vec2(floor(clock),float(j));
+				vec2 start=vec2(hash(seed)*1.74-1.,.47+.49*hash(seed+2.));
+				vec2 ray=vec2(.33,-.53);
+				vec2 delta=d.xy-start-fract(clock)*ray;
+				float along=clamp(-dot(delta,ray)/dot(ray,ray),0.,.23);
+				float streak=exp(-length(delta+ray*along)*395.)*(1.-along/.23);
+				col+=vec3(.54,.89,1.)*streak*sin(fract(clock)*3.1416)*night*1.9;
+			}
+		}
 	}
 	COLOR = col;
 }

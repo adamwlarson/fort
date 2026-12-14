@@ -37,6 +37,15 @@ var tracker_step:Label
 var tracker_pos:Label
 var picture:TextureRect
 var page_id:=-1
+var sky_open:=false
+var sky_page:=0
+var sky_index:=0
+var sky_pin:=-1
+var switch_book:Button
+var page_back:Button
+var page_next:Button
+var page_count:Label
+var instructions:Label
 
 func text(parent:Control,box:Rect2,sz:int,ink:Color,words:="",align:=HORIZONTAL_ALIGNMENT_LEFT)->Label:
 	var l:=Label.new()
@@ -64,7 +73,11 @@ func _ready()->void:
 	canvas.draw.connect(draw_ledger)
 	var title:=text(canvas,Rect2(36,21,450,43),30,U.GOLD,"Field journal")
 	U.heading(title,31)
-	subtitle=text(canvas,Rect2(320,26,474,30),14,U.MUTED)
+	subtitle=text(canvas,Rect2(292,26,370,30),14,U.MUTED)
+	switch_book=pressable(Rect2(668,23,163,40),"Sky tales",flip_book)
+	page_back=pressable(Rect2(31,524,89,44),"Prev",turn.bind(-1))
+	page_next=pressable(Rect2(250,524,89,44),"Next",turn.bind(1))
+	page_count=text(canvas,Rect2(125,524,119,44),16,U.GOLD,"",HORIZONTAL_ALIGNMENT_CENTER)
 	close_button=pressable(Rect2(846,23,141,40),"Close   /   N",close_panel)
 	for i in 4:
 		var b:=pressable(Rect2(31,94+i*104,308,92),"",choose.bind(IDS[i]))
@@ -75,7 +88,7 @@ func _ready()->void:
 		card_titles.append(name_tag)
 		card_hints.append(text(b,Rect2(64,45,236,30),13,U.JADE))
 		b.draw.connect(draw_badge.bind(i))
-	text(canvas,Rect2(41,524,290,48),13,U.MUTED,"E   Accept and turn in jobs at a board.\nM  Cycle maps to see your route.")
+	instructions=text(canvas,Rect2(41,524,290,48),13,U.MUTED,"E   Accept and turn in jobs at a board.\nM  Cycle maps to see your route.")
 	picture=TextureRect.new()
 	picture.position=Vector2(374,96);picture.size=Vector2(608,201)
 	picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -113,10 +126,19 @@ func draw_ledger()->void:
 func draw_badge(i:int)->void:
 	var b:Button=rows[i]
 	var center:=Vector2(32,44)
-	var tint:Color=U.GOLD if selected==IDS[i] else U.JADE
+	var active:bool=sky_index==sky_page*4+i if sky_open else selected==IDS[i]
+	var tint:Color=U.GOLD if active else U.JADE
 	b.draw_circle(center,19.,Color("#0b1d2c"))
 	b.draw_arc(center,18.,0.,TAU,26,tint,1.4,true)
-	if i==0:
+	if sky_open:
+		var index:=sky_page*4+i
+		if index>=world.expedition.tales.KEYS.size():return
+		tint=Color(world.expedition.tales.COLORS[index])
+		for n in 8:
+			var v:=Vector2.UP.rotated(n*PI*.25)
+			b.draw_line(center+v*5.,center+v*(9. if n%2 else 15.),tint,2.,true)
+		U.diamond(b,center,4.,tint)
+	elif i==0:
 		U.diamond(b,center,8.,tint)
 		for n in 4:
 			var v:=Vector2.UP.rotated(n*PI*.5)
@@ -131,7 +153,8 @@ func toggle()->void:
 	if world.menu_open or world.ended or world.local_build_mode or not world.local_player():return
 	world.menu_open=true;open=true;show()
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
-	choose(world.roads.focus(world.local_player().position))
+	if sky_open:refresh()
+	else:choose(world.roads.focus(world.local_player().position))
 	panel.show();set_tracker(false)
 	panel.scale=Vector2.ONE*.968;panel.pivot_offset=BOUNDS.size*.5
 	panel.create_tween().tween_property(panel,"scale",Vector2.ONE,.21).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
@@ -144,12 +167,21 @@ func close_panel()->void:
 	timer=0.;queue_redraw()
 
 func choose(id:int)->void:
-	selected=id
+	if sky_open:
+		var entry:=sky_page*4+IDS.find(id)
+		if entry>=world.expedition.tales.KEYS.size():return
+		sky_index=entry
+	else:selected=id
 	refresh()
 	for i in rows.size():rows[i].queue_redraw()
 
 func pin_selected()->void:
-	world.roads.selected=-1 if world.roads.selected==selected else selected
+	if sky_open:
+		sky_pin=-1 if sky_pin==sky_index else sky_index
+		world.roads.selected=-1
+	else:
+		sky_pin=-1
+		world.roads.selected=-1 if world.roads.selected==selected else selected
 	close_panel()
 
 func cover(i:int)->void:
@@ -161,7 +193,57 @@ func cover(i:int)->void:
 	picture.texture=atlas.get(i)
 	picture.create_tween().tween_property(picture,"modulate:a",1.,.26).from(.25)
 
+func flip_book()->void:
+	sky_open=not sky_open
+	if not sky_open:selected=world.roads.focus(world.local_player().position)
+	refresh()
+
+func turn(step:int)->void:
+	sky_page=posmod(sky_page+step,3)
+	sky_index=sky_page*4
+	refresh()
+
+func show_tales()->void:
+	var tales:=world.expedition.tales
+	var pos:=world.local_player().position
+	subtitle.text="Sky tales     /     %d of 10 discovered"%tales.count()
+	page_count.text="%d   /   3"%(sky_page+1)
+	for n in rows.size():
+		var i:=sky_page*4+n
+		rows[n].visible=i<tales.KEYS.size()
+		if not rows[n].visible:continue
+		var here:=i==sky_index
+		rows[n].add_theme_stylebox_override("normal",chosen if here else regular)
+		card_titles[n].text=tales.TITLES[i]
+		card_titles[n].add_theme_color_override("font_color",U.GOLD if here else U.PAPER)
+		var note:String=tales.PLACES[i]
+		if tales.done(i):note="Discovered   ·   "+note
+		elif tales.tier(i)>world.hearth_level:note="Hearth %d   ·   "%tales.tier(i)+note
+		elif i==sky_pin:note="Pinned   ·   "+note
+		card_hints[n].text=note
+		rows[n].queue_redraw()
+	var k:=sky_index
+	var locked:=tales.tier(k)>world.hearth_level
+	cover(44+k)
+	where.text="%s    /    %s road    /    %s"%[tales.PLACES[k].to_upper(),tales.BEARINGS[k],world.roads.bearing(pos,tales.center(k))]
+	head.text=tales.TITLES[k]
+	story.text=tales.STORIES[k]
+	task.text="E   "+tales.hint(k)+"     ·     Daylight only"
+	if locked:task.text="Expand the Hearth to level %d to reach this tale."%tales.tier(k)
+	elif tales.done(k):task.text="Discovered   /   A new star shines over the Hearth."
+	payment.text="Crew   ·   +%d XP    +%d gold"%[tales.points(k),tales.gold(k)]
+	reward.text=GameData.supplies_text(tales.bonus(k),true)
+	if tales.done(k):
+		payment.text="Crew reward collected";reward.text="Look up after dark."
+	primary.disabled=locked or tales.done(k)
+	primary.text="Hearth %d"%tales.tier(k) if locked else ("Complete" if tales.done(k) else ("Unpin" if sky_pin==k else "Track on map"))
+
 func refresh()->void:
+	switch_book.text="Village jobs" if sky_open else "Sky tales"
+	for c in [page_back,page_next,page_count]:c.visible=sky_open
+	instructions.visible=not sky_open
+	if sky_open:show_tales();return
+	for b in rows:b.show()
 	var roads:=world.roads
 	var ev:=roads.trails
 	var pos:=world.local_player().position
@@ -253,7 +335,18 @@ func _process(dt:float)->void:
 		goal=roads.target(tracked,p.position)
 		var title:=""
 		var hint:=""
-		if tracked==0:
+		var tales:=world.expedition.tales
+		if sky_pin>=0 and (tales.done(sky_pin) or tales.tier(sky_pin)>world.hearth_level):sky_pin=-1
+		var visiting:=sky_pin
+		if visiting<0 and roads.selected<0 and roads.jobs.is_empty() and not roads.trails.live():
+			for i in tales.KEYS.size():
+				if tales.tier(i)<=world.hearth_level and not tales.done(i) and FortGround.flat(p.position,tales.center(i))<17.:
+					visiting=i;break
+		if visiting>=0:
+			goal=tales.target(visiting,p.position)
+			title=tales.TITLES[visiting]
+			hint=tales.hint(visiting)
+		elif tracked==0:
 			title=roads.trails.TITLES[roads.trails.current.kind]
 			hint=roads.trails.line()
 		else:
@@ -276,7 +369,7 @@ func _process(dt:float)->void:
 	pin.hide()
 	if not goal.is_finite():return
 	var distance:=goal.distance_to(p.position)
-	if distance<5. or (distance>55. and world.roads.selected==-1):return
+	if distance<5. or (distance>55. and world.roads.selected==-1 and sky_pin<0):return
 	var cam:=world.get_viewport().get_camera_3d()
 	if not cam or cam.is_position_behind(goal):return
 	var pixel:=cam.unproject_position(goal+Vector3.UP*3.76)
