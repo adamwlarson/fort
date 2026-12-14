@@ -26,11 +26,14 @@ static func clean(value:Variant)->Variant:
 static func player_state(p:FortPlayer)->Dictionary:
 	var data:Dictionary={"class":p.class_id,"name":p.display_name,"position":p.position,"yaw":p.visual_root.rotation.y}
 	for k in ["health","carrying","travel_mode","ability_cooldown","attack_cooldown","rally_time","down_time","look_yaw","look_pitch","fuel","weapon","owned_weapons","loadout_revision","backpack_level","relics","armor","progression_revision","weapon_levels","weapon_revision","xp","level","stat_points","stats","stats_revision","rune","legacy_claims"]:data[k]=clean(p.get(k))
+	if p.world and p.world.vaults:p.world.vaults.checkpoint(p,data)
 	return data
 static func capture(w:FortWorld)->Dictionary:
 	var data:Dictionary={"schema":FORMAT,"saved_at":Time.get_datetime_string_from_system(),"build":GameData.VERSION,"world":w.full_state(),"clock":w.clock,"characters":w.saved_characters.duplicate(true),"enemies":{},"defenses":{},"resources":{},"pet_runtime":{},"director":{}}
 	data.world.players={};data.world.enemies={};data.world.defenses={}
 	data.world.home=w.home.state(true)
+	data.world.vaults=w.vaults.persist()
+	data.world.erase("vault_pulse")
 	for p in w.players.values():data.characters[p.class_id]=player_state(p)
 	for id in w.enemies:
 		data.enemies[id]=clean(w.enemies[id]);data.enemies[id]["position"]=w.enemies[id].node.position
@@ -124,6 +127,7 @@ static func validate(data:Variant)->String:
 		for record in perimeter.segments.values():
 			if not record is Dictionary or not record.has_all(["id","pos","kind","yaw"]):return "Invalid perimeter segment"
 			if not number(record.id) or not record.pos is Vector3 or not record.pos.is_finite() or not number(record.yaw) or record.kind not in ["CastleWall","CastleGate"]:return "Invalid perimeter segment"
+	if not FortVaults.valid(s.get("vaults",{})):return "Invalid dungeon history"
 	if not FortSmith.valid(s.get("smith",{})):return "Invalid personal equipment"
 	for key in FortSmith.C.REFINED:
 		if not s.shared.get(key,0) is int or s.shared.get(key,0)<0:return "Invalid forge stock"
@@ -221,6 +225,8 @@ static func restore(w:FortWorld,data:Dictionary)->void:
 	w.pieces.receive(s.get("pieces",{}))
 	w.roads.receive(s.get("roads",{}),true)
 	w.home.receive(s.get("home",{}),true)
+	# Older saves need their gates sited after the player’s buildings are restored.
+	w.vaults.restore(s.get("vaults",{}))
 	for id in data.enemies:
 		var saved:Dictionary=data.enemies[id];var elite_speed:=0.0
 		w.recv_enemy(id,saved.kind,saved.position,saved.max_hp,saved.camp,str(saved.get("elite","")))

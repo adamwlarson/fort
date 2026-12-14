@@ -7,6 +7,7 @@ extends Node
 const DIR:="res://assets/audio/"
 ## What each sound the game asks for is made of. Several files means a random pick.
 const FILES:={
+	"oath_bell":["oath_bell"],"oath_thorn":["oath_thorn"],"oath_star":["oath_star"],"oath_united":["oath_united"],
 	"hit":["hit_1","hit_2"],"chop":["chop_1","chop_2"],"mine":["mine_1","mine_2"],"crystal":["crystal_1"],
 	"build":["hammer_1","hammer_2"],"construction":["hammer_1","hammer_2"],"hammer":["hit_2"],"build_done":["build_done_1"],
 	"deposit":["deposit_1"],"ability":["ability_1"],"swing":["swing_1"],"shot":["ballista_1"],"crossbow":["crossbow_1"],
@@ -166,6 +167,7 @@ func _process(delta:float)->void:
 	if world==null:return
 	var dwarf:=world.local_player()
 	var night:=world.is_night
+	var inside:=world.vaults!=null and world.vaults.local()
 	# Ambience: birds and breeze by day, crickets and owls at night, water near a shore.
 	shore_check-=delta
 	if shore_check<=0.0 and dwarf:
@@ -176,6 +178,8 @@ func _process(delta:float)->void:
 		shore=clampf(wet/9.0,0.0,1.0)
 	var jet:=dwarf!=null and dwarf.travel_mode==2 and dwarf.health>0 and not world.menu_open and Input.is_action_pressed("jump") and dwarf.fuel>0.0 and not dwarf.is_on_floor()
 	var wanted:={"amb_day":0.0 if night else .9,"amb_night":.7 if night else 0.0,"amb_water":shore*.9,"jetpack_loop":.5 if jet else 0.0}
+	if inside:
+		wanted.amb_water=0.;wanted.amb_day=.11 if world.vaults.s.gate==1 else 0.
 	for title in loops:
 		var speed:=delta/(.18 if title=="jetpack_loop" else 3.0)
 		loop_levels[title]=move_toward(float(loop_levels[title]),float(wanted[title]) if enabled else 0.0,speed)
@@ -185,6 +189,9 @@ func _process(delta:float)->void:
 	var music:=world.get_parent().get("music") as FortMusic if world.get_parent() else null
 	if music:
 		if world.ended:music.play("title",-15.0,5.0)
+		elif inside:
+			var track:String=["caldera","canopy","veil"][world.vaults.s.gate]
+			music.play("night" if world.vaults.s.phase=="boss" else track,-13.,2.4)
 		elif night:music.play("night",-11.0,3.5)
 		else:music.play(world.expedition.tales.weather.score,-15.0,5.0)
 	if dwarf==null:return

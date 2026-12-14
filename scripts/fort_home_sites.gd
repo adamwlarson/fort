@@ -131,6 +131,7 @@ func blocks_piece(kind:String,k:int,t:int)->bool:
 	return false
 
 func obstruction(kind:String,pos:Vector3,extent:Vector3,ignore:int)->String:
+	if w.vaults and w.vaults.obstructs(pos,maxf(extent.x,extent.z)):return "Keep the dungeon gate clear"
 	if level(pos)==0:
 		for point in [Vector3.ZERO,FortHearthGrowth.FORGE,FortHearthGrowth.STOCKPILE,FortHearthGrowth.workshop(w)]:
 			if touches(pos,extent,point,Vector3(2.2,0,2.2)):return "Keep the hearth and workshops clear"

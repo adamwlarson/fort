@@ -29,6 +29,7 @@ func _ready()->void:
 	var style:=FortInterface.frame(true);style.set_content_margin_all(14);receipt.add_theme_stylebox_override("panel",style)
 	receipt_rows=VBoxContainer.new();receipt_rows.add_theme_constant_override("separation",7);receipt.add_child(receipt_rows);receipt.hide()
 func _process(delta:float)->void:
+	if not visible:return
 	var p:=world.local_player();var camera:=world.get_viewport().get_camera_3d()
 	if not p or not camera:return
 	scan_time-=delta

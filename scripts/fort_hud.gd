@@ -276,7 +276,7 @@ func _process(delta:float)->void:
 		fps_refresh-=delta
 		if fps_refresh<=0:fps_counter.text="%d FPS"%Engine.get_frames_per_second();fps_refresh=.25
 	damage.color.a=move_toward(damage.color.a,0,delta*0.8)
-	if not is_instance_valid(world):return
+	if not is_instance_valid(world) or (world.vaults and world.vaults.local()):return
 	menu_scrim.visible=world.menu_open
 	menu_scrim.color.a=.06 if world.castle and world.castle.menu.panel.visible else .72
 	if house.open:menu_scrim.color.a=.54 if house.page=="book" else .15
@@ -317,7 +317,7 @@ func _process(delta:float)->void:
 		compass.position=Vector2(1000,map.footprint_bottom()+7);compass.visible=map.mode<3 and not world.ended and not world.menu_open and not world.local_build_mode
 		if p.health<=0:prompt.text="YOU ARE DOWN  ·  An ally can hold E to revive you  ·  Rescue in %ds"%ceili(p.down_time)
 		for dwarf in world.players.values():
-			if dwarf!=p and dwarf.health<=0:downed.append("Player \"%s\" down %dm"%[dwarf.display_name,int(p.position.distance_to(dwarf.position))])
+			if dwarf!=p and dwarf.health<=0 and not world.vaults.inside(dwarf.peer_id):downed.append("Player \"%s\" down %dm"%[dwarf.display_name,int(p.position.distance_to(dwarf.position))])
 		_update_work_panels(p)
 	down_banner.text="     ".join(downed)
 	down_banner.visible=not downed.is_empty() and not world.menu_open and not world.ended

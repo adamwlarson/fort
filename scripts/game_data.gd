@@ -1,7 +1,7 @@
 class_name GameData
 extends RefCounted
 
-const VERSION := "46"
+const VERSION := "48"
 const PORT := 24567
 const MAX_PLAYERS := 8
 const MAX_HEARTH := 8

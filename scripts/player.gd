@@ -14,6 +14,8 @@ var carry_limit := 18
 var travel_mode := 0
 var mount:=FortMounts.new()
 var boons:Dictionary={}
+var vault_dir:=Vector3.ZERO
+var vault_dash:=0.
 var blink_time:=0.
 var blink_delay:=0.
 var ice_delay:=0.
@@ -100,7 +102,7 @@ var rune:=""
 var legacy_claims:=0
 
 func weapon_power(kind:String)->float:
-	return (1.0+(int(weapon_levels.get(kind,1))-1)*.25)*FortStats.damage_multiplier(self)*(1.25 if FortCooking.has(self,"fiery") else 1.0)
+	return (1.0+(int(weapon_levels.get(kind,1))-1)*.25)*FortStats.damage_multiplier(self)*(1.1 if world and world.vaults and world.vaults.relic(self)==0 else 1.)*(1.25 if FortCooking.has(self,"fiery") else 1.0)
 
 func apply_weapon_levels(levels:Dictionary,revision:int)->void:
 	if revision<weapon_revision:return
@@ -201,6 +203,7 @@ func shot_direction()->Vector3:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_local_player() or world.ended: return
+	if world.vaults.controls(self,event):get_viewport().set_input_as_handled();return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if world.hud.outfitter.visible and event.physical_keycode in [KEY_I,KEY_TAB,KEY_ESCAPE,KEY_O]:
 			if event.physical_keycode==KEY_O:world.hud.outfitter.build()
@@ -367,14 +370,14 @@ func _physics_process(delta: float) -> void:
 	# Keep the camera continuous when the feet step onto a threshold.
 	var previous_lag:=step_camera_offset
 	step_camera_offset=move_toward(step_camera_offset,0.,delta*2.4)
-	camera_pivot.position.y=lerpf(camera_pivot.position.y+previous_lag,1.84 if riding else 1.3,1.-exp(-8.*delta))-step_camera_offset
+	camera_pivot.position.y=lerpf(camera_pivot.position.y+previous_lag,2.55 if world.vaults.local() else (1.84 if riding else 1.3),1.-exp(-8.*delta))-step_camera_offset
 	var arm:=camera.get_parent() as SpringArm3D
-	var distance:=5.78
+	var distance:=8.61 if world.vaults.local() else 5.78
 	if travel_mode==FortMounts.DRAKE:distance=8.13
 	elif travel_mode==FortMounts.RAY:distance=7.36
 	arm.spring_length=lerpf(arm.spring_length,distance,1.-exp(-delta*5.5))
 	var ride_fov:=3.5*smoothstep(6.,15.,Vector2(velocity.x,velocity.z).length()) if riding else 0.
-	camera.fov=lerpf(camera.fov,56.0 if aiming() else 62.0+ride_fov,1-exp(-8*delta))
+	camera.fov=lerpf(camera.fov,56.0 if aiming() else (67.0 if world.vaults.local() else 62.0+ride_fov),1-exp(-8*delta))
 	camera.h_offset=lerpf(camera.h_offset,.85 if GameData.ranged(weapon) or mounted_ballista>=0 else 0.0,1-exp(-8*delta))
 	var can_act: bool = not world.menu_open and not world.ended and health > 0
 	if not Input.is_action_pressed("attack"):furnish_click=false
@@ -399,6 +402,7 @@ func _physics_process(delta: float) -> void:
 	if rally_time > 0: speed *= 1.25
 	var sprint:=can_act and Input.is_action_pressed("sprint")
 	speed*=mount.speed(self,delta,sprint)
+	if world.vaults.relic(self)==2:speed*=1.08
 	speed*=1.+.01*int(boons.get("ride" if FortMounts.riding(travel_mode) else "speed",0))
 	blink_delay=maxf(0.,blink_delay-delta)
 	blink_time=maxf(0.,blink_time-delta)
@@ -415,7 +419,11 @@ func _physics_process(delta: float) -> void:
 	if dash_time > 0:
 		direction = forward
 		speed = 22.0
-	if blink_time>0. and travel_mode==0:
+	if vault_dash>0. and world.vaults.local():
+		vault_dash=maxf(0.,vault_dash-delta)
+		velocity.x=vault_dir.x*(27. if vault_dash>0. else 4.)
+		velocity.z=vault_dir.z*(27. if vault_dash>0. else 4.)
+	elif blink_time>0. and travel_mode==0:
 		# Sweep the whole stride through move_and_slide so solid walls stop the blink.
 		velocity.x=direction.x*23.
 		velocity.z=direction.z*23.
@@ -458,6 +466,7 @@ func _physics_process(delta: float) -> void:
 		if stuck_time>2.5:
 			stuck_time=0
 			if FortRecovery.occupied(world,self,position,true):world.request_action("unstuck_auto")
+	if world.vaults.local():world.vaults.constrain(self)
 	var distance_from_hearth:=Vector2(position.x,position.z).length()
 	if distance_from_hearth>world.frontier_radius():
 		var edge:Vector2=Vector2(position.x,position.z).normalized()*(world.frontier_radius()-0.1)

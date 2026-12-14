@@ -86,6 +86,7 @@ func footprint_bottom()->float:
 	return 8.0 if mode>=3 else RADIUS*2+22
 
 func _process(delta:float)->void:
+	if world.vaults and world.vaults.local():return
 	if position==Vector2.ZERO:set_mode(mode)
 	relief_step()
 	if mode==3:RANGE=world.frontier_radius()+8.0
@@ -240,6 +241,15 @@ func _draw()->void:
 		draw_rect(rect,Color("#293c3b"));draw_rect(rect,Color("#40534b"),false,1)
 	for patch in resources:draw_circle(patch.pos,2.6,GameData.resource_color(patch.kind).darkened(.15))
 	for pos in sites:diamond(pos,FortInterface.GOLD)
+	if world.vaults:
+		for index in world.vaults.portals.size():
+			var mark:=point(world.vaults.portals[index])
+			if inside(mark,10):
+				var tint:=Color(FortVaults.B.LIGHT[index])
+				draw_circle(mark,8.,FortInterface.INK)
+				draw_arc(mark,7.,0,TAU,20,tint,1.6,true)
+				diamond(mark,tint)
+				if mode==3:caption(mark+Vector2(0,15),FortVaults.B.ROOMS[index],tint)
 	for id in world.roads.VILLAGES:
 		if not world.progression.sites.has(id):continue
 		var local:=point(world.roads.village_pos(id))
@@ -286,10 +296,11 @@ func _draw()->void:
 	draw_circle(here,8,Color("#102327"))
 	draw_colored_polygon(PackedVector2Array([here+forward*7,here-forward*5+side*4,here,here-forward*5-side*4]),Color("#f6f1e1"))
 	var scale_text:="M   /   %s   %dm"%[MODES[mode].name,int(RANGE)]
+	if mode==0 and world.vaults and not world.is_night:scale_text="M   Map     L   Gates"
 	var width:=ThemeDB.fallback_font.get_string_size(scale_text,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x
 	draw_style_box(frame_style,Rect2(-width*.5-8,RADIUS-14,width+16,19))
 	caption(Vector2(-width*.5,RADIUS),scale_text,FortInterface.PAPER,11)
 	if mode==3:
 		for ring in [73.0,153.0,243.0]:
 			if ring<RANGE:draw_arc(Vector2.ZERO,ring*RADIUS/RANGE,0,TAU,64,Color("#3e5a58"),1,true)
-		caption(Vector2(-RADIUS+2,-RADIUS-6),"WORLD     /     Gold diamonds mark home and sites    ·    Red marks threats    ·    Dots mark resources",FortInterface.PAPER,11)
+		caption(Vector2(-RADIUS+2,-RADIUS-6),"WORLD    /    L   Dungeon gates    ·    Gold   Home & sites    ·    Red   Threats    ·    Dots   Resources",FortInterface.PAPER,11)

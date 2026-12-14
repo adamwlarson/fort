@@ -18,6 +18,7 @@ func _ready()->void:
 		["Mouse","Look and aim"],
 		["Space","Jump or hold for the jetpack"],
 		["P   /   T","Mounts or cycle travel gear"],
+		["L   /   Q","Dungeon gates or arena dodge"],
 		["M","Cycle local, regional and world maps"],
 		["N   /   O","Field journal or Hearth & Home"],
 		["I   /   Tab","The Great Forge or character sheet"]])

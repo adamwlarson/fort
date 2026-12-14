@@ -36,6 +36,7 @@ var roads:Roads
 const Home:=preload("res://scripts/fort_home.gd")
 var home:Home
 var smith:FortSmith
+var vaults:FortVaults
 var progression:FortProgression
 var construction:FortConstruction
 var gates:FortGates
@@ -144,6 +145,7 @@ func _ready() -> void:
 	pieces=FortPieces.new(self)
 	home=Home.new(self)
 	smith=FortSmith.new(self)
+	vaults=FortVaults.new(self)
 	wildlife=FortWildlife.new(self)
 	horde=FortHorde.new(self)
 	var ring_mesh:=TorusMesh.new()
@@ -170,6 +172,7 @@ func _ready() -> void:
 	readability=FortReadability.new();readability.world=self;add_child(readability)
 	FortVista.build_horizon(self)
 	FortGround.ensure(self)
+	vaults.setup()
 	show_toast("Hold E to gather   ·   B to build   ·   O for Hearth & Home",7)
 
 func _exit_tree() -> void:
@@ -262,6 +265,9 @@ func broadcast(method:String,args:Array=[]) -> void:
 		receive(method,args)
 
 func receive(method:String,args:Array) -> void:
+	if method=="recv_vault":vaults.receive(args[0]);return
+	if method=="recv_vault_step":vaults.dodge(args[0]);return
+	if method=="recv_vault_hit":vaults.theatre.flash.callv(args);return
 	if method=="recv_smith":smith.receive(args[0]);return
 	if method=="recv_revelry":home.social.event.callv(args);return
 	if method in ["recv_fittings","recv_harvest","recv_party"]:
@@ -294,7 +300,7 @@ func accept_movement(id:int,pos:Vector3,yaw:float,motion:Vector3) -> void:
 	if not players.has(id) or not pos.is_finite() or not motion.is_finite() or not is_finite(yaw):return
 	var p:FortPlayer=players[id]
 	if p.health<=0 or p.mounted_ballista>=0:return
-	if pos.distance_to(p.position)>5.0 or Vector2(pos.x,pos.z).length()>frontier_radius()+1 or pos.y>FortGround.height(pos.x,pos.z)+35:return
+	if pos.distance_to(p.position)>5.0 or Vector2(pos.x,pos.z).length()>frontier_radius()+1 or not vaults.valid_move(p,pos):return
 	p.position=pos
 	p.target_position=pos
 	p.target_yaw=yaw
@@ -334,6 +340,7 @@ func recv_remove_player(id:int) -> void:
 		if multiplayer.is_server():
 			pieces.plans.settle(id)
 			saved_characters[players[id].class_id]=FortSave.player_state(players[id])
+			vaults.depart(id,true)
 		if multiplayer.is_server():
 			for d in defenses.values():
 				if d.get("work_owner",-1)==id:d["owner_class"]=players[id].class_id
@@ -369,7 +376,7 @@ func snapshot(with_swarm:=true) -> Dictionary:
 		buildings[id].merge({"position":defenses[id].node.position,"rotation":defenses[id].node.rotation.y})
 		buildings[id].merge({"burning":defenses[id].get("burning",0.0),"charred":defenses[id].get("charred",false)})
 		buildings[id]["aim"]=defenses[id].get("aim",Vector3.FORWARD.rotated(Vector3.UP,defenses[id].node.rotation.y))
-	return {"players":roster,"enemies":swarm,"defenses":buildings,"shared":shared.duplicate(),"level":workshop_level,"crystals":lifetime_crystal,"fort":fort_health,"night":is_night,"wave":wave,"time":phase_time,"votes":ready_votes.size(),"hearth_level":hearth_level,"raid_spawned":raid_spawned,"progression":progression.state(),"raid":director.state(with_swarm),"solo_rescue_wave":solo_rescue_wave,"expedition":expedition.state(),"pets":pets.state(),"encounters":encounters.state()}
+	return {"vault_pulse":vaults.pulse(),"players":roster,"enemies":swarm,"defenses":buildings,"shared":shared.duplicate(),"level":workshop_level,"crystals":lifetime_crystal,"fort":fort_health,"night":is_night,"wave":wave,"time":phase_time,"votes":ready_votes.size(),"hearth_level":hearth_level,"raid_spawned":raid_spawned,"progression":progression.state(),"raid":director.state(with_swarm),"solo_rescue_wave":solo_rescue_wave,"expedition":expedition.state(),"pets":pets.state(),"encounters":encounters.state()}
 
 func full_state() -> Dictionary:
 	var state:=snapshot()
@@ -378,6 +385,7 @@ func full_state() -> Dictionary:
 	state["roads"]=roads.state()
 	state["home"]=home.state()
 	state["smith"]=smith.state()
+	state["vaults"]=vaults.state()
 	var resources:Dictionary={}
 	for id in resource_nodes:resources[id]=resource_nodes[id].amount
 	state["resources"]=resources
@@ -406,6 +414,7 @@ func recv_full(state:Dictionary) -> void:
 	for args in state.swarm:callv("recv_enemy",args)
 	for id in state.resources:
 		recv_resource(int(id),int(state.resources[id]),false)
+	vaults.receive(state.get("vaults",{}))
 	smith.receive(state.get("smith",{}))
 	recv_snapshot(state)
 	if not multiplayer.is_server():roads.receive(state.get("roads",{}))
@@ -414,6 +423,7 @@ func recv_full(state:Dictionary) -> void:
 	if state.ended:recv_end(state.victory,director.summary)
 
 func recv_snapshot(state:Dictionary) -> void:
+	vaults.follow(state.get("vault_pulse",{}))
 	castle.receive(state.get("castle",{}))
 	expedition.receive(state.get("expedition",{}))
 	if not multiplayer.is_server():pets.receive(state.get("pets",{}))
@@ -527,7 +537,8 @@ func _process(delta:float) -> void:
 	if ended:return
 	pets.tick(delta)
 	home.tick(delta)
-	phase_time=maxf(0,phase_time-delta)
+	vaults.tick(delta)
+	if not vaults.running():phase_time=maxf(0,phase_time-delta)
 	if not multiplayer.is_server():return
 	expedition.tick(delta)
 	castle.tick()
@@ -539,7 +550,7 @@ func _process(delta:float) -> void:
 	FortFire.tick(self,delta)
 	for id in players:
 		var p:FortPlayer=players[id]
-		if p.health<=0 and p.down_time<=0:_respawn(int(id))
+		if p.health<=0 and p.down_time<=0 and not vaults.inside(id):_respawn(int(id))
 		# Glowspore Salve and hearty meals: a slow, steady mend for every dwarf on their feet.
 		elif p.health>0 and p.health<p.max_health and FortAttune.regeneration(self)+FortCooking.regeneration(p)>0.0 and clock>=float(p.get_meta("salve_at",0.0)):
 			p.set_meta("salve_at",clock+1.0);_set_health(int(id),minf(p.max_health,p.health+FortAttune.regeneration(self)+FortCooking.regeneration(p)))
@@ -548,7 +559,7 @@ func _process(delta:float) -> void:
 		if clock>=hit.when:
 			delayed_hits.erase(hit)
 			_resolve_hit(hit.id,hit.direction,hit.get("weapon","Axe"))
-	if phase_time<=0:_advance_phase()
+	if phase_time<=0 and not vaults.running():_advance_phase()
 	if ended:
 		crowd.draw();return
 	if is_night:
@@ -658,6 +669,8 @@ func _allow(id:int,action:String,interval:float)->bool:
 func server_action(id:int,kind:String,data:Dictionary) -> void:
 	if not multiplayer.is_server() or ended or not players.has(id):return
 	var p:FortPlayer=players[id]
+	if kind=="vault":vaults.action(id,data);return
+	if vaults.inside(id) and kind not in ["attack","ability","interact","equip_weapon","forge_blink"]:return
 	if kind in ["unstuck","unstuck_auto","unstuck_fall"]:FortRecovery.request(self,id,kind=="unstuck_auto",kind=="unstuck_fall");return
 	if p.health<=0:return
 	match kind:
@@ -736,6 +749,7 @@ func server_action(id:int,kind:String,data:Dictionary) -> void:
 			var direction:Vector3=data.get("direction",Vector3.ZERO)
 			if defenses.has(p.mounted_ballista) and _allow(id,"aim",.06):FortBattlements.aim(defenses[p.mounted_ballista],direction)
 		"ready":
+			if vaults.running():personal(id,"Night waits for the dungeon party");return
 			if not is_night:
 				ready_votes[id]=true
 				broadcast("recv_notice",["%d / %d dwarves ready for night"%[ready_votes.size(),players.size()]])
@@ -745,6 +759,8 @@ func player_attack(_player:FortPlayer,direction:Vector3)->void:
 	request_action("attack",{"direction":direction})
 
 func player_interact(_player:FortPlayer,held:=false)->void:
+	if vaults.inside(_player.peer_id):request_action("interact",{"held":held});return
+	if not held and not menu_open and not local_build_mode and vaults.focus_gate(_player):return
 	if not held and not menu_open and _player.is_local_player() and not local_build_mode and hud.house.visit(_player):return
 	if not held and not menu_open and _player.is_local_player() and _player.mounted_ballista<0 and not local_build_mode and FortCooking.nearest(self,_player.position)>=0:
 		hud.cook.open_panel();return
@@ -849,6 +865,7 @@ func _interact(id:int,held:=false,gate_id:=-1,gate_revision:=-1)->void:
 				ally.invulnerable=3.0
 				broadcast("recv_notice",["%s helped %s back up!"%[p.display_name,ally.display_name]])
 			return
+	if vaults.inside(id):return
 	if p.position.distance_to(FortHearthGrowth.STOCKPILE)<3.2 and p.total_carried()>0:
 		_deposit(id)
 		return
@@ -881,7 +898,7 @@ func _update_resource_focus()->void:
 	var p:=local_player()
 	if p and FortFoliage.grass_material:FortFoliage.grass_material.set_shader_parameter("dwarf_position",p.position)
 	focused_resource=-1
-	if p and p.health>0 and not menu_open and not local_build_mode and not ended and p.mounted_ballista<0:
+	if p and p.health>0 and not vaults.local() and not menu_open and not local_build_mode and not ended and p.mounted_ballista<0:
 		focused_resource=nearest_resource(p.position)
 	focus_ring.visible=focused_resource>=0
 	focus_label.visible=focused_resource>=0 and not is_night
@@ -1007,6 +1024,8 @@ func recv_action(id:int,kind:String,target:=Vector3.INF)->void:
 func _resolve_hit(id:int,direction:Vector3,weapon_kind:="Axe")->void:
 	if not players.has(id) or players[id].health<=0:return
 	var p:FortPlayer=players[id]
+	if vaults.inside(id):
+		vaults.strike(p,direction,weapon_kind);return
 	if GameData.ranged(weapon_kind):
 		_fire_crossbow(p,direction,weapon_kind)
 		return
@@ -1026,6 +1045,7 @@ func _resolve_hit(id:int,direction:Vector3,weapon_kind:="Axe")->void:
 			_damage_enemy(int(enemy_id),damage*p.weapon_power(weapon_kind),direction*float(weapon_data.get("knockback",3.0 if weapon_kind=="Hammer" else .45)))
 			hits+=1
 			if hits>=int(weapon_data.get("targets",5 if weapon_kind=="Hammer" else 3)):break
+	if hits>0:vaults.heal_on_hit(p)
 	if weapon_kind in ["Hammer","Greatmaul"]:broadcast("recv_fx",[p.position+direction*1.8,Color("#d4b47c"),"","hammer"])
 
 func _fire_crossbow(p:FortPlayer,direction:Vector3,kind:="Crossbow")->void:
@@ -1034,6 +1054,7 @@ func _fire_crossbow(p:FortPlayer,direction:Vector3,kind:="Crossbow")->void:
 		_damage_enemy(shot.enemy,(80.0 if kind=="Crossbow" and "Stormstring" in p.relics else float(GameData.WEAPONS[kind].damage))*p.weapon_power(kind),direction*0.3)
 	broadcast("recv_fx",[shot.origin,Color("#c8e5ca"),"bolt","crossbow",shot.point])
 	FortAdvancedArsenal.ranged_effect(self,p,kind,shot)
+	if shot.enemy>=0:vaults.heal_on_hit(p)
 
 
 func _ability(id:int)->void:
@@ -1042,6 +1063,11 @@ func _ability(id:int)->void:
 	if not _allow(id,"ability",interval):return
 	p.ability_cooldown=interval
 	broadcast("recv_action",[id,"ability"])
+	if vaults.inside(id):
+		if p.role_id==0:vaults.strike(p,Vector3.FORWARD,p.weapon,true)
+		if p.role_id==2:
+			vaults.cannon[id]={"pos":FortVaults.B.flat(p.position),"ends":vaults.elapsed+11.,"next":vaults.elapsed}
+			broadcast("recv_fx",[p.position,FortInterface.GOLD,"SENTRY","build"]);return
 	match p.role_id:
 		0:
 			broadcast("recv_fx",[p.position,GameData.class_data(0).color,"GROUND SLAM","ability"])
@@ -1166,6 +1192,7 @@ func can_afford(p:FortPlayer,kind:String)->bool:
 
 func build_block_reason(kind:String,pos:Vector3,rotation_y:float,_temporary:=false)->String:
 	if not pos.is_finite() or not is_finite(rotation_y):return "Invalid location"
+	if vaults and vaults.obstructs(pos,2.):return "Keep the dungeon gate clear"
 	if _temporary:
 		var shape:=BoxShape3D.new();shape.size=Vector3(1.8,2.5,1.8)
 		var query:=PhysicsShapeQueryParameters3D.new();query.shape=shape;query.transform=Transform3D(Basis.IDENTITY,pos+Vector3.UP*1.4);query.collision_mask=1
@@ -1434,6 +1461,7 @@ func set_hearth_level(level:int)->void:
 	if castle:castle.rebuild()
 	# Newly opened land needs solid ground and its scenery seated before anyone walks out.
 	FortGround.ensure(self)
+	if vaults:vaults.expand()
 
 func _upgrade_hearth(id:int,expected_level:int)->void:
 	if expected_level!=hearth_level or hearth_level>=GameData.MAX_HEARTH or is_night:return
@@ -1861,7 +1889,9 @@ func _set_health(id:int,value:float)->void:
 	if value<p.health and p.armor:value=p.health-(p.health-value)*0.8
 	if value<p.health and FortCooking.has(p,"thick"):value=p.health-(p.health-value)*0.75
 	value=clampf(value,0,p.max_health)
-	if value<=0:
+	if value<=0 and vaults.inside(id):
+		revive_progress[id]=0;p.down_time=440.
+	elif value<=0:
 		p.down_time=18.0
 		director.record("downs",1)
 		if is_night and players.size()==1 and director.crew==1 and solo_rescue_wave!=wave:
@@ -2003,6 +2033,7 @@ func show_toast(message:String,duration:=3.0)->void:
 	toast_text=message;toast_time=duration
 
 func toggle_pause()->void:
+	if vaults.ui.panel.visible:vaults.ui.close();return
 	if hud.house.open:hud.house.close_panel();return
 	if hud.outfitter.visible:hud.outfitter.close_panel();return
 	if hud.stable.visible:hud.stable.close_panel();return
@@ -2087,6 +2118,8 @@ func objective_text()->String:
 	return "Workshop complete. Build, repair, and prepare for night. Enter when ready."
 
 func context_prompt(p:FortPlayer)->String:
+	var door:=vaults.near(p)
+	if door>=0:return "E   "+FortVaults.B.ROOMS[door]+"    /    "+("Return by day" if is_night else "Rally the crew")
 	if home and not home.items.is_empty():
 		var fid:=home.nearby(p)
 		if fid!=0 and home.in_reach(p,fid):return "E   "+Home.Sites.BOOK[home.items[fid].kind][0]+"    ·    O   Hearth & Home"
