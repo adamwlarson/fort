@@ -92,6 +92,7 @@ func plan_reason(from:String,target:Dictionary,kind:String)->String:
 	var pos:=position(target)
 	if Vector2(pos.x,pos.z).length()+CELL*.71>world.build_radius():return "Too far from the hearth. Upgrade the hearth with U to build further out."
 	if target.floor==0:
+		if world.kingdom and world.kingdom.covers(pos,10.):return "This plot is chartered in the kingdom"
 		for obstacle in world.scenery_keepouts:
 			if not obstacle.get("clearable",false) and FortCastleClearance.scenery_overlap(target,obstacle):
 				var blocked:=FortRaze.reason(world,obstacle)

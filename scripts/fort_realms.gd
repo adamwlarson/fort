@@ -155,7 +155,11 @@ func climate(w:FortWorld,delta:float,blend:float,edge:float)->void:
 		weather_key=last_region
 		if weather_key!="" and DisplayServer.get_name()!="headless":spawn_weather(w,p)
 	if is_instance_valid(weather) and p:weather.global_position=p.position+Vector3.UP*(.15 if weather_key in ["cinder","spore"] else 9.)
+	# Keep the established long-distance haze. Let a low bank of mist burn off at sunrise.
 	w.environment.fog_density=.00138+.00225*atmosphere
+	var dawn:=0. if w.is_night else smoothstep(.82,.995,w.phase_time/w.day_length())
+	w.environment.fog_height=2.45
+	w.environment.fog_height_density=.017*dawn
 	if last_region=="" or not FortVista.sky:return
 	var shade:Array=SKY[last_region]
 	var amount:=atmosphere*(.25 if w.is_night else .70-.25*edge)

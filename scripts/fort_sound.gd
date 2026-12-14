@@ -7,6 +7,8 @@ extends Node
 const DIR:="res://assets/audio/"
 ## What each sound the game asks for is made of. Several files means a random pick.
 const FILES:={
+	"reign_welcome":["reign_welcome"],"reign_crown":["reign_crown"],
+	"reign_whistle":["reign_whistle"],"reign_enamel":["reign_enamel"],
 	"deep_choir":["deep_choir"],"deep_kiln":["deep_kiln"],"deep_wheel":["deep_wheel0","deep_wheel1"],
 	"deep_seal0":["deep_seal0"],"deep_seal1":["deep_seal1"],"deep_seal2":["deep_seal2"],"deep_seal3":["deep_seal3"],
 	"oath_bell":["oath_bell"],"oath_thorn":["oath_thorn"],"oath_star":["oath_star"],"oath_united":["oath_united"],
@@ -170,6 +172,7 @@ func _process(delta:float)->void:
 	var dwarf:=world.local_player()
 	var night:=world.is_night
 	var inside:=world.vaults!=null and world.vaults.local()
+	var below:=world.kingdom!=null and world.kingdom.local()
 	# Ambience: birds and breeze by day, crickets and owls at night, water near a shore.
 	shore_check-=delta
 	if shore_check<=0.0 and dwarf:
@@ -182,6 +185,8 @@ func _process(delta:float)->void:
 	var wanted:={"amb_day":0.0 if night else .9,"amb_night":.7 if night else 0.0,"amb_water":shore*.9,"jetpack_loop":.5 if jet else 0.0}
 	if inside:
 		wanted.amb_water=0.;wanted.amb_day=.11 if world.vaults.s.gate==1 else 0.
+	if below:
+		wanted.amb_day=0.;wanted.amb_water=.23
 	for title in loops:
 		var speed:=delta/(.18 if title=="jetpack_loop" else 3.0)
 		loop_levels[title]=move_toward(float(loop_levels[title]),float(wanted[title]) if enabled else 0.0,speed)
@@ -191,6 +196,7 @@ func _process(delta:float)->void:
 	var music:=world.get_parent().get("music") as FortMusic if world.get_parent() else null
 	if music:
 		if world.ended:music.play("title",-15.0,5.0)
+		elif below:music.play("veil",-14.,2.6)
 		elif inside:
 			var track:String=["caldera","canopy","veil"][world.vaults.s.gate]
 			if world.vaults.deep.active():track=FortVaults.D.SONG[world.vaults.s.zone]

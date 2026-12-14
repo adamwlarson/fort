@@ -319,7 +319,7 @@ func radar(p:FortPlayer)->void:
 	say("DEPTH %d    /    "%v.s.depth+clock(v.s.until-v.elapsed),1174,207,15,U.GOLD)
 
 func draw_hud()->void:
-	if v.w.ended or v.w.menu_open:return
+	if v.w.ended or v.w.menu_open or (v.w.kingdom and v.w.kingdom.local()):return
 	var p:=v.w.local_player()
 	if not p:return
 	var s:=v.s

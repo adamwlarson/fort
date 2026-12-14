@@ -86,7 +86,7 @@ func footprint_bottom()->float:
 	return 8.0 if mode>=3 else RADIUS*2+22
 
 func _process(delta:float)->void:
-	if world.vaults and world.vaults.local():return
+	if (world.vaults and world.vaults.local()) or (world.kingdom and world.kingdom.local()):return
 	if position==Vector2.ZERO:set_mode(mode)
 	relief_step()
 	if mode==3:RANGE=world.frontier_radius()+8.0
@@ -241,6 +241,15 @@ func _draw()->void:
 		draw_rect(rect,Color("#293c3b"));draw_rect(rect,Color("#40534b"),false,1)
 	for patch in resources:draw_circle(patch.pos,2.6,GameData.resource_color(patch.kind).darkened(.15))
 	for pos in sites:diamond(pos,FortInterface.GOLD)
+	if world.kingdom:
+		for i in world.kingdom.s.plots.size():
+			var site:Dictionary=world.kingdom.s.plots[i]
+			if site.k>=10:continue
+			var tracked:bool=i==world.kingdom.ui.track
+			var q:=point(FortWorld.Kingdom.B.pole(site))
+			if not inside(q) or (not tracked and site.step==3 and mode>1):continue
+			diamond(q,FortInterface.GOLD if site.step<3 else FortInterface.JADE,5. if tracked else 3.)
+			if tracked:draw_arc(q,7.,0.,TAU,16,FortInterface.GOLD,1.5,true)
 	if world.vaults:
 		var lift:=point(world.vaults.deep.shaft)
 		if inside(lift,10):
@@ -301,7 +310,7 @@ func _draw()->void:
 	draw_circle(here,8,Color("#102327"))
 	draw_colored_polygon(PackedVector2Array([here+forward*7,here-forward*5+side*4,here,here-forward*5-side*4]),Color("#f6f1e1"))
 	var scale_text:="M   /   %s   %dm"%[MODES[mode].name,int(RANGE)]
-	if mode==0 and world.vaults and not world.is_night:scale_text="M   Map     L   Gates"
+	if mode==0 and world.vaults and not world.is_night:scale_text="M  Map   L  Gates   Y  Hall"
 	var width:=ThemeDB.fallback_font.get_string_size(scale_text,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x
 	draw_style_box(frame_style,Rect2(-width*.5-8,RADIUS-14,width+16,19))
 	caption(Vector2(-width*.5,RADIUS),scale_text,FortInterface.PAPER,11)

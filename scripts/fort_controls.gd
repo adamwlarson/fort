@@ -41,6 +41,7 @@ func _ready()->void:
 		["Q   /   Left click","Rotate or place"],
 		["X","Salvage the targeted building piece"]])
 	section(right,"KEEP & EXPEDITION",[
+		["Y by day","Charter districts and recruit residents"],
 		["K at a sign","Plan rooms, walls and storeys"],
 		["Wheel   /   Middle","Zoom or drag the floor plan"],
 		["G by a defense","Upgrade, salvage or set gate rules"],

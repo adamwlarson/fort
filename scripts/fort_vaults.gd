@@ -60,7 +60,7 @@ func clearing(wish:Vector3)->Vector3:
 		if not clear:continue
 		for point in FortProgression.SITES:
 			if B.flat(point.pos).distance_squared_to(B.flat(q))<121.:clear=false;break
-		if not clear or w.castle.blocks_resource(q):continue
+		if not clear or w.castle.blocks_resource(q) or (w.kingdom and w.kingdom.covers(q,4.)):continue
 		if deep.shaft.is_finite() and q.distance_to(deep.shaft)<9.:continue
 		for other in portals:
 			if q.distance_to(other)<9.:clear=false;break
@@ -622,6 +622,7 @@ func constrain(p:FortPlayer)->void:
 		p.position.y=B.ORIGIN.y+.05;p.velocity.y=0.
 
 func valid_move(p:FortPlayer,pos:Vector3)->bool:
+	if w.kingdom and w.kingdom.inside(p.peer_id):return w.kingdom.underground_valid(p.peer_id,pos)
 	if not inside(p.peer_id):return pos.y<=FortGround.height(pos.x,pos.z)+35
 	if absf(pos.y-B.ORIGIN.y)>=4.:return false
 	if deep.active():

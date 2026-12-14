@@ -276,7 +276,7 @@ func _process(delta:float)->void:
 		fps_refresh-=delta
 		if fps_refresh<=0:fps_counter.text="%d FPS"%Engine.get_frames_per_second();fps_refresh=.25
 	damage.color.a=move_toward(damage.color.a,0,delta*0.8)
-	if not is_instance_valid(world) or (world.vaults and world.vaults.local()):return
+	if not is_instance_valid(world) or (world.vaults and world.vaults.local()) or (world.kingdom and world.kingdom.local()):return
 	menu_scrim.visible=world.menu_open
 	menu_scrim.color.a=.06 if world.castle and world.castle.menu.panel.visible else .72
 	if house.open:menu_scrim.color.a=.54 if house.page=="book" else .15

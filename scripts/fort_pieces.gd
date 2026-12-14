@@ -236,6 +236,7 @@ func reason(kind:String,k:int,t:int,clearance:Variant=null)->String:
 	if pieces.size()>=LIMIT:return "The fort has reached its limit of %d pieces"%LIMIT
 	var pos:=place(k)
 	if Vector2(pos.x,pos.z).length()>world.build_radius():return "Build within %dm of the hearth (upgrade the hearth to expand)"%world.build_radius()
+	if world.kingdom and world.kingdom.covers(pos,2.):return "Keep the kingdom district clear"
 	if world.vaults and world.vaults.obstructs(pos,2.):return "Keep the dungeon gate clear"
 	if world.home and world.home.sites.blocks_piece(kind,k,t):return "Move the furnishings here first with O"
 	for s in slots(kind,k,t):

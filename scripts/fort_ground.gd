@@ -260,6 +260,16 @@ static func _levelled(world:FortWorld)->Array:
 		for i in FortFarms.plots(world.castle).size():
 			var plot:=FortFarms.position(world.castle,i)
 			list.append(PackedFloat32Array([1.0,plot.x,plot.z,6.5,6.5,5.0,0.0]))
+	if world.kingdom:
+		for plot in world.kingdom.s.plots:
+			if plot.k>=10:continue
+			var point:=FortWorld.Kingdom.B.at(plot)
+			# The viaduct spans the natural hollow. Only its ends need a level footing.
+			if plot.k==7:
+				for d in [-1,1]:
+					var landing:=point+Vector3(9*d,0,0).rotated(Vector3.UP,plot.face*PI*.5)
+					list.append(PackedFloat32Array([1.,landing.x,landing.z,3.2,3.2,4.,0.]))
+			else:list.append(PackedFloat32Array([1.,point.x,point.z,10.,10.,6.,0.]))
 	if world.pieces:
 		for at in world.pieces.ground_cells():
 			list.append(PackedFloat32Array([1.0,at.x,at.y,2.5,2.5,2.6,0.0]))
@@ -289,6 +299,7 @@ static func _paved(pos:Vector3)->bool:
 
 static func _sync_levelled(world:FortWorld)->void:
 	var stamp:="%d/%d/%s"%[world.castle.revision if world.castle else -1,world.pieces.ground_revision if world.pieces else -1,str(world.castle.perimeter.get("bounds")) if world.castle else ""]
+	if world.kingdom:stamp+="/%d"%world.kingdom.layout
 	if stamp==str(root.get_meta("stamp","")):return
 	root.set_meta("stamp",stamp)
 	var next:=_levelled(world);var key:=_signature(next)
