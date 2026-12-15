@@ -27,6 +27,9 @@ func run()->void:
 	await process_frame;await process_frame
 	check(not main.staging and not main.entry and not main.world and main.menu.visible,"cancel clears the incomplete world")
 	main._host();main.lobby_action.pressed.emit()
+	# Model a late registration while the host is still building terrain.
+	# No client_world_ready has arrived for this reserved slot.
+	main.player_info[903]={"name":"Still loading","class":1,"ready":false}
 	var previous:=Time.get_ticks_msec()
 	while is_instance_valid(main.entry):
 		await process_frame
@@ -37,6 +40,10 @@ func run()->void:
 		if main.entry.status.text=="Waking the villages":await shot("loading")
 	check(main.last_entry_steps.has("Assembling the crew") and main.last_entry_steps[-1]=="Entering the fort","loading and entry milestones")
 	check(main.world.can_process() and main.world.local_player().camera.current,"spawned with the player camera")
+	check(main.player_info.has(903) and not main.world.players.has(903),"loading guest reserves a slot without spawning a vulnerable dwarf")
+	check(main.world.phase_time<=FortWorld.DAY_LENGTH,"co-op opening time includes reserved slots")
+	main._on_peer_disconnected(903)
+	check(not main.world.saved_characters.has(1),"cancelling a join leaves no new dwarf in the save")
 	await create_timer(.85).timeout
 	await shot("stats")
 	check(main.world.hud.fps_counter.visible and "Crew max" in main.world.hud.fps_counter.text,"co-op stats shown")

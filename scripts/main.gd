@@ -910,11 +910,12 @@ func _start_party(invite:bool)->void:
 	var resuming:=not pending_save.is_empty()
 	if resuming:FortSave.restore(world,pending_save);pending_save={}
 	world.add_network_player(1, player_info[1])
+	# A registration reserves the class. Only _send_arrival creates its
+	# dwarf, once that peer has finished loading the terrain.
 	for id in player_info:
 		if id == 1:continue
-		world.prepare_network_player(id, player_info[id])
 		if invite:begin_remote.rpc_id(id,player_info,world.expedition.seed_value,world.hearth_level)
-	if not resuming:world.configure_opening_day()
+	if not resuming:world.configure_opening_day(player_info.size())
 	if not resuming and not "--fort-test" in OS.get_cmdline_user_args():world.pieces.starter()
 
 func _safe_name() -> String:
@@ -968,7 +969,10 @@ func _send_arrival(peer_id:int)->void:
 		deliver_world.rpc_id(other_id,"recv_player",[peer_id,player_info[peer_id]])
 	var p:FortPlayer=world.players[peer_id]
 	var state:Dictionary=world.full_state()
-	state.roster=player_info
+	# Do not show a concurrently loading guest at the default spawn point.
+	state.roster={}
+	for id in state.players:
+		if player_info.has(id):state.roster[id]=player_info[id]
 	state.sequence=snapshot_sequence
 	state.view={"yaw":p.look_yaw,"pitch":p.look_pitch,"fuel":p.fuel}
 	p.invulnerable=maxf(p.invulnerable,4.)
@@ -1040,9 +1044,9 @@ func _restart(roster:Dictionary,value:int)->void:
 	player_info=roster
 	_start_world(value)
 	world.autosave_enabled=false
-	for id in roster:world.prepare_network_player(id,roster[id])
 	if multiplayer.is_server():
-		world.configure_opening_day()
+		world.prepare_network_player(1,roster[1])
+		world.configure_opening_day(roster.size())
 		if not "--fort-test" in OS.get_cmdline_user_args():world.pieces.starter()
 		world.show_toast("Same expedition, fresh start. Use a manual save to keep this run.",6)
 

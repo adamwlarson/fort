@@ -702,9 +702,9 @@ func resource_respawn_clear(r:Dictionary)->bool:
 		if p.position.distance_to(r.node.position)<1.5:return false
 	return true
 
-func configure_opening_day()->void:
+func configure_opening_day(crew_size:=0)->void:
 	if multiplayer.is_server() and wave==0 and not is_night:
-		phase_time=180.0 if players.size()==1 else DAY_LENGTH
+		phase_time=180.0 if maxi(crew_size,players.size())==1 else DAY_LENGTH
 		show_toast("Follow the gold inlay. Your stockpile can fund two watchtowers.",6)
 
 func _allow(id:int,action:String,interval:float)->bool:
