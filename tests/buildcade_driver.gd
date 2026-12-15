@@ -104,10 +104,13 @@ func run()->void:
 	if not await until(func():return game.player_info.size()==2):return fail("lobby: "+game.status_label.text)
 	if not clear_of_ip() or not "Buildcade" in visible_text(game.lobby):return fail("lobby guidance")
 	if not is_host:
-		game._lobby_pressed()
+		game.lobby_action.pressed.emit()
 		if not await until(func():return is_instance_valid(game.world) and game.world.players.size()==2):return fail("guest world")
 		var world=game.world
 		world.local_player().set_physics_process(false)
+		if not game.last_entry_steps.has("Syncing with the host"):return fail("missing staged sync")
+		if not await until(func():return game.crew_ping()>0,8.):return fail("relay ping")
+		print("FORT RELAY PING PASS ",game.crew_ping()," ms  arrival ",game.last_entry_ms," ms")
 		var ack:=FileAccess.open(exchange+"/joined",FileAccess.WRITE)
 		ack.store_string(str(game.world.expedition.seed_value))
 		ack.close()
@@ -122,7 +125,7 @@ func run()->void:
 		if not "Buildcade" in game.status_label.text or not clear_of_ip():return fail("lost room guidance")
 		await finish("guest");return
 	if not await until(func():return game._crew_ready()):return fail("crew ready")
-	game._lobby_pressed()
+	game.lobby_action.pressed.emit()
 	if not await until(func():return game.ready_peers.size()==1 and FileAccess.file_exists(exchange+"/joined")):return fail("host world")
 	var original:int=game.world.expedition.seed_value
 	if str(original)!=FileAccess.get_file_as_string(exchange+"/joined"):return fail("world mismatch")
@@ -155,7 +158,8 @@ func run()->void:
 	game.save_menu.choose("slot1")
 	if not await until(func():return game.lobby_active):return fail("resume room")
 	if game.pending_save.is_empty() or sdk.role!="host":return fail("resume state")
-	game._lobby_pressed()
+	game.lobby_action.pressed.emit()
+	if not await until(func():return is_instance_valid(game.world)):return fail("host resume entry")
 	if game.world.expedition.seed_value!=original or FileAccess.get_sha256(save.path("slot1"))!=digest:
 		return fail("changed save or world")
 	if not game.world.encounters.legion.held or "Greatmaul" not in game.world.local_player().owned_weapons:

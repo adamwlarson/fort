@@ -19,7 +19,9 @@ func run()->void:
 	var w:FortWorld=main.world;var p:=w.local_player();w.set_process(false);p.set_physics_process(false)
 	await create_timer(.1).timeout;await tap(KEY_ESCAPE)
 	check(w.menu_open and w.hud.menu.visible,"real Escape event opens the camp menu")
-	check(not w.hud.fps_counter.visible and not w.hud.fps_toggle.button_pressed,"FPS counter is off by default")
+	check(w.hud.fps_counter.visible and w.hud.fps_toggle.button_pressed,"co-op shows network stats by default")
+	await tap(KEY_F3)
+	check(not w.hud.fps_counter.visible and not w.hud.fps_toggle.button_pressed,"F3 hides counters from the camp menu")
 	w.hud.fps_toggle.grab_focus();await tap(KEY_ENTER);await create_timer(.3).timeout
 	check(w.hud.fps_counter.visible and w.hud.fps_counter.text.ends_with(" FPS"),"menu checkbox enables a live FPS counter through keyboard input")
 	var config:=ConfigFile.new();check(config.load(FortHUD.fps_settings_path())==OK and config.get_value("display","show_fps",false)==true,"FPS preference is saved locally")

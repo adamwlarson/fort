@@ -365,6 +365,12 @@ static func _wanted(world:FortWorld)->float:
 	return want if headless else maxf(want,180.0)
 
 static func build(world:FortWorld)->void:
+	begin_build(world)
+	if not headless:
+		for ci in GRID*GRID:_make_coarse(ci)
+	finish_build(world)
+
+static func begin_build(world:FortWorld)->void:
 	if is_instance_valid(root):
 		root.get_parent().remove_child(root);root.queue_free()
 	built_world=world.get_instance_id();seed_value=world.expedition.seed_value
@@ -390,8 +396,7 @@ static func build(world:FortWorld)->void:
 	levelled=_levelled(world);levelled_key=_signature(levelled);root.set_meta("stamp","")
 	_paving()
 	fine_radius=0.0
-	if not headless:
-		for ci in GRID*GRID:_make_coarse(ci)
+static func finish_build(world:FortWorld)->void:
 	_grow(world)
 	revision+=1
 	for resource in world.resource_nodes.values():

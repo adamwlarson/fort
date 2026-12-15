@@ -57,7 +57,7 @@ func run()->void:
 		var value:=w.expedition.seed_value
 		var original:=w.get_instance_id()
 		verify(await until(func():return main.world.ended),"loss report arrives before restart")
-		verify(await until(func():return main.world.get_instance_id()!=original and main.world.expedition.seed_value==value and main.world.players.size()==4),"same map retry restores all peers")
+		verify(await until(func():return is_instance_valid(main.world) and main.world.get_instance_id()!=original and main.world.expedition.seed_value==value and main.world.players.size()==4),"same map retry restores all peers")
 		await wait(.5)
 	print("NETWORK_RESULT ","SERVER" if server else "CLIENT"," ","PASS" if failures==0 else "FAIL")
 	main.multiplayer.multiplayer_peer.close();main.multiplayer.multiplayer_peer=OfflineMultiplayerPeer.new();main.queue_free();await wait(.1);quit(failures)

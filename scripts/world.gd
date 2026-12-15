@@ -115,20 +115,33 @@ func _lap(key:String,since:int)->int:
 	if not profiling:return 0
 	var now:=Time.get_ticks_usec();perf[key]=int(perf.get(key,0))+now-since;return now
 
-func _ready() -> void:
+var staged:=false
+var entry_meadow:FortFoliage
+func _ready()->void:
+	if staged:return
+	for i in 7:build_stage(i)
+
+func build_stage(index:int)->void:
+	match index:
+		0:_prepare_land()
+		1:FortArt.make_landscape(self);FortArt.make_fort(self)
+		2:_build_resources()
+		3:entry_meadow=FortLandscape.populate(self,staged)
+		4:_build_sites()
+		5:_build_controls()
+		6:_finish_world()
+
+func _prepare_land()->void:
 	kiln.prepare(self)
 	player_root = _root("Players")
 	enemy_root = _root("Enemies")
 	defense_root = _root("Defenses")
 	resource_root = _root("Resources")
-	_build_environment()
 	# The seed shapes the land, so the expedition exists before any of it is built.
 	expedition=FortExpedition.new(self)
 	if initial_seed>=0:expedition.configure(initial_seed)
-	FortArt.make_landscape(self)
-	FortArt.make_fort(self)
-	_build_resources()
-	FortLandscape.populate(self)
+
+func _build_sites()->void:
 	frontier = FortFrontier.new()
 	pets=FortPets.new(self)
 	add_child(frontier)
@@ -151,6 +164,8 @@ func _ready() -> void:
 	vaults=FortVaults.new(self)
 	wildlife=FortWildlife.new(self)
 	horde=FortHorde.new(self)
+
+func _build_controls()->void:
 	var ring_mesh:=TorusMesh.new()
 	ring_mesh.inner_radius=0.87
 	ring_mesh.outer_radius=0.92
@@ -173,6 +188,9 @@ func _ready() -> void:
 	hud = HUDScript.new()
 	add_child(hud)
 	readability=FortReadability.new();readability.world=self;add_child(readability)
+
+func _finish_world()->void:
+	_build_environment()
 	FortVista.build_horizon(self)
 	FortGround.ensure(self)
 	vaults.setup()
@@ -300,19 +318,22 @@ func request_action(kind:String,data:Dictionary={}) -> void:
 func send_movement(pos:Vector3,yaw:float,motion:Vector3) -> void:
 	if multiplayer.is_server():return
 	if get_parent().has_method("submit_movement"):
-		get_parent().submit_movement.rpc_id(1,pos,yaw,motion)
+		get_parent().submit_movement.rpc_id(1,pos,yaw,motion,Time.get_ticks_msec(),local_player().warp)
 
-func accept_movement(id:int,pos:Vector3,yaw:float,motion:Vector3) -> void:
+func accept_movement(id:int,pos:Vector3,yaw:float,motion:Vector3,stamp:=-1,warp:=-1) -> void:
 	if not players.has(id) or not pos.is_finite() or not motion.is_finite() or not is_finite(yaw):return
 	var p:FortPlayer=players[id]
 	if p.health<=0 or p.mounted_ballista>=0:return
-	if pos.distance_to(p.position)>5.0 or Vector2(pos.x,pos.z).length()>frontier_radius()+1 or not vaults.valid_move(p,pos):return
-	p.position=pos
-	p.target_position=pos
-	p.target_yaw=yaw
-	p.visual_root.rotation.y=yaw
-	p.velocity=motion.limit_length(35)
-	p.remote_moving=Vector2(motion.x,motion.z).length()>0.2
+	if warp>=0 and warp!=p.warp:return
+	if pos.distance_squared_to(p.position)>25.:
+		# After a long transport stall, recover an over-limit rider once.
+		# Leaving the client ahead would cause every later move to fail too.
+		if warp>=0 and stamp>p.motion.latest and _allow(id,"motion_sync",.75):
+			broadcast("recv_teleport",[id,p.position,false])
+		return
+	if Vector2(pos.x,pos.z).length()>frontier_radius()+1 or not vaults.valid_move(p,pos):return
+	var now:=Time.get_ticks_msec()
+	p.remote_pose(stamp if stamp>=0 else now,pos,yaw,motion.limit_length(35),now)
 
 func add_network_player(id:int,info:Dictionary) -> void:
 	recv_player(id,info)
@@ -370,6 +391,8 @@ func snapshot(with_swarm:=true) -> Dictionary:
 		roster[id].merge({"pack_level":p.backpack_level,"relics":p.relics,"armor":p.armor,"progression_revision":p.progression_revision})
 		roster[id].merge(FortStats.state(p))
 		roster[id]["buffs"]=p.buffs.duplicate()
+		roster[id].warp=p.warp
+		roster[id].stamp=Time.get_ticks_msec() if id==1 else maxi(0,p.motion.latest)
 	var swarm:Dictionary={}
 	for id in enemies if with_swarm else []:
 		var e:Dictionary=enemies[id]
@@ -455,9 +478,11 @@ func recv_snapshot(state:Dictionary) -> void:
 		if not players.has(id):continue
 		var data:Dictionary=state.players[raw_id]
 		var p:FortPlayer=players[id]
-		if not p.is_local_player():
-			p.target_position=data.pos;p.target_yaw=data.yaw;p.velocity=data.velocity
-			p.remote_moving=Vector2(p.velocity.x,p.velocity.z).length()>0.2
+		if not multiplayer.is_server() and not p.is_local_player() and p.warp==data.get("warp",0):
+			# A late inventory snapshot must never pull a moving dwarf backwards.
+			var now:=Time.get_ticks_msec()
+			if p.motion.latest<0 or now-p.motion.arrived>220:
+				p.remote_pose(data.get("stamp",now),data.pos,data.yaw,data.velocity,now)
 		p.health=data.health;p.carrying=data.carry.duplicate();p.set_travel_mode(data.travel)
 		if data.has("stats_revision") and not multiplayer.is_server():FortStats.apply(p,data)
 		if not multiplayer.is_server():p.buffs=data.get("buffs",{}).duplicate()
@@ -1378,6 +1403,7 @@ func recv_mount(id:int,defense_id:int,pos:Vector3)->void:
 	var p:FortPlayer=players[id]
 	if defense_id>=0:p.set_travel_mode(0)
 	p.mounted_ballista=defense_id
+	p.warp+=1;p.reset_motion()
 	p.position=pos;p.target_position=pos;p.velocity=Vector3.ZERO
 
 func _fire_ballista(id:int,direction:Vector3)->void:
@@ -1979,6 +2005,7 @@ func _respawn(id:int)->void:
 func recv_teleport(id:int,pos:Vector3,protect:=true)->void:
 	if not players.has(id):return
 	var p:FortPlayer=players[id]
+	p.warp+=1;p.reset_motion()
 	p.position=pos;p.target_position=pos;p.velocity=Vector3.ZERO
 	p.dash_time=0;p.jump_buffer=0;p.coyote_time=0
 	if protect:p.invulnerable=4

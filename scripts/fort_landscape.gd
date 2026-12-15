@@ -70,7 +70,7 @@ static func clear_for_scenery(world:Node3D,pos:Vector3,radius:float)->bool:
 		if FortGround.flat(pos,landmark.pos)<5.5:return false
 	return true
 
-static func populate(world:Node3D)->void:
+static func populate(world:Node3D,staged:=false)->FortFoliage:
 	var root:=Node3D.new()
 	root.name="MarchlandsScenery"
 	world.add_child(root)
@@ -103,7 +103,7 @@ static func populate(world:Node3D)->void:
 		cliff.scale.x*=1.6
 		cliff.scale.y*=rng.randf_range(0.85,1.3)
 	# Edge woods now unlock as real harvest nodes with the second hearth ring.
-	FortFoliage.populate(root,world,12,70,1201,"meadow")
+	var band:=FortFoliage.populate(root,world,12,70,1201,"meadow",staged)
 	make_landmarks(root,world)
 	# Camp dressing fits inside the walls and stays out of the four gateway lanes.
 	var tent:=place(root,"camp_tent",Vector3(-4.6,FortCastle.BASE,4.3),-0.35,0.88)
@@ -111,6 +111,7 @@ static func populate(world:Node3D)->void:
 	var barrel:=place(root,"barrel",Vector3(5.7,FortCastle.BASE,-4.0),0,0.85)
 	barrel.add_to_group("starter_dressing")
 	place(root,"supply_crate",Vector3(4.7,FortCastle.BASE,-4.7),0.12,0.72).add_to_group("starter_dressing")
+	return band
 
 static func place(parent:Node3D,key:String,pos:Vector3,yaw:=0.0,scale_factor:=1.0)->Node3D:
 	var model:=FortArt.asset("kiln_tent" if key=="camp_tent" else key)

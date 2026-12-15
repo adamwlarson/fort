@@ -43,8 +43,62 @@ var save_menu:FortSaveMenu
 var room_code:LineEdit
 var read_clipboard:Callable=DisplayServer.clipboard_get
 var recovered_save := false
+var entry:FortEntry
+var staging:FortWorld
+var waiting:Dictionary={}
+var entry_tier:=1
+var entry_seed:=-1
+var last_entry_ms:=0
+var last_entry_steps:=PackedStringArray()
+var probes:Dictionary={}
+var pings:Dictionary={}
+var probe_at:=0
+var snapshot_sequence:=0
+var snapshots:=FortSnapshots.new()
+
+func _probe_crew(now:int)->void:
+	if now<probe_at or ready_peers.is_empty():return
+	probe_at=now+800
+	for id in _connected_ready():
+		if not ready_peers[id]:continue
+		probes[id]=now
+		ping_crew.rpc_id(id,now,_ping_for(id,now))
+
+@rpc("authority","call_remote","unreliable_ordered",4)
+func ping_crew(stamp:int,rtt:int)->void:
+	if not is_instance_valid(world):return
+	pings[1]=[Time.get_ticks_msec(),rtt]
+	ping_reply.rpc_id(1,stamp)
+
+@rpc("any_peer","call_remote","unreliable_ordered",4)
+func ping_reply(stamp:int)->void:
+	var id:=multiplayer.get_remote_sender_id()
+	if not multiplayer.is_server() or not probes.has(id) or probes[id]!=stamp:return
+	probes.erase(id)
+	var now:=Time.get_ticks_msec()
+	var old:=_ping_for(id,now)
+	var elapsed:=maxi(1,now-stamp)
+	pings[id]=[now,elapsed if old<0 else roundi(lerpf(old,elapsed,.4))]
+
+func _ping_for(id:int,now:int)->int:
+	if not pings.has(id) or now-pings[id][0]>3400:return -1
+	return pings[id][1]
+
+func crew_ping()->int:
+	var now:=Time.get_ticks_msec()
+	if not multiplayer.is_server():return _ping_for(1,now)
+	var worst:=-1
+	for id in ready_peers:
+		var value:=_ping_for(id,now)
+		if value<0:return -1
+		worst=maxi(worst,value)
+	return worst
 
 func _process(_delta: float) -> void:
+	if not ready_peers.is_empty():_probe_crew(Time.get_ticks_msec())
+	if is_instance_valid(entry) and Time.get_ticks_msec()-entry.started>90000:
+		_leave_game("Joining timed out. Check the host is still in the expedition, then rejoin.")
+		return
 	if connecting and connection_deadline>0 and Time.get_ticks_msec() > connection_deadline:
 		_on_connection_failed()
 
@@ -339,7 +393,7 @@ func _menu_layer(shader:Shader)->void:
 	var material:=ShaderMaterial.new();material.shader=shader;layer.material=material
 	menu.add_child(layer)
 
-func _draw_crest(node:Control)->void:
+func _draw_crest(node:Control,with_frame:=true)->void:
 	var brass:=Color("#ae7640")
 	var gilt:=Color("#ffcf75")
 	var glass:=Color("#156273")
@@ -369,6 +423,7 @@ func _draw_crest(node:Control)->void:
 		node.draw_colored_polygon(stone,[gilt,ink,FortInterface.JADE][i])
 	node.draw_colored_polygon(PackedVector2Array([Vector2(0,-13),Vector2(0,5),Vector2(-11,5)]),Color("#ddfffe"))
 	node.draw_colored_polygon(PackedVector2Array([Vector2(0,23),Vector2(0,5),Vector2(11,5)]),Color("#2083a0"))
+	if not with_frame:return
 	var middle:=Vector2(166,76)
 	for side in [-1.,1.]:
 		var dx:=Vector2(side,0)
@@ -681,7 +736,7 @@ func _show_lobby() -> void:
 	var row := HBoxContainer.new(); stack.add_child(row)
 	lobby_action = _button("", Color("337b83")); row.add_child(lobby_action)
 	FortInterface.action(lobby_action,true)
-	lobby_action.pressed.connect(_lobby_pressed)
+	lobby_action.pressed.connect(_launch_from_lobby)
 	var leave := _button("LEAVE LOBBY", Color("755348")); row.add_child(leave)
 	leave.pressed.connect(func(): _leave_game("Left the lobby."))
 	_refresh_lobby()
@@ -726,6 +781,103 @@ func _lobby_pressed() -> void:
 	if multiplayer.is_server():_start_match()
 	else: set_lobby_ready.rpc_id(1, not player_info.get(multiplayer.get_unique_id(),{}).get("ready",false))
 
+func _launch_from_lobby()->void:
+	if not multiplayer.is_server():
+		_lobby_pressed()
+		return
+	if not lobby_active or not _crew_ready() or is_instance_valid(entry):return
+	lobby_active=false
+	entry_seed=int(pending_save.world.expedition.seed) if not pending_save.is_empty() else randi()
+	entry_tier=int(pending_save.world.hearth_level) if not pending_save.is_empty() else 1
+	for id in player_info:
+		if id!=1:begin_remote.rpc_id(id,player_info,entry_seed,entry_tier)
+	if not await _stage_world(entry_seed,1):return
+	_install_stage()
+	_start_party(false)
+	for peer_id in waiting.keys():_send_arrival(peer_id)
+	waiting.clear()
+	_reveal()
+
+func _stage_world(seed_value:int,tier:int)->bool:
+	entry=FortEntry.new()
+	var ticket:=entry
+	add_child(entry)
+	entry.cancelled.connect(_leave_game.bind("Left the expedition."))
+	if is_instance_valid(menu):menu.hide()
+	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	staging=WorldScript.new()
+	staging.name="World";staging.initial_seed=seed_value;staging.staged=true
+	staging.process_mode=Node.PROCESS_MODE_DISABLED
+	add_child(staging)
+	# Leave the network pump and UI running between real milestones. The
+	# partial world cannot simulate, consume input or accept a live snapshot.
+	var stages:=["Lighting the beacon","Raising the keep","Planting the forest","Opening the roads","Waking the villages","Preparing your gear","Finding the horizon"]
+	for i in stages.size():
+		ticket.set_status(stages[i],[.04,.24,.32,.40,.49,.57,.65][i])
+		await get_tree().process_frame
+		if not is_instance_valid(ticket) or entry!=ticket:return false
+		staging.build_stage(i)
+		if i==0:
+			FortGround.begin_build(staging)
+			var n:=FortGround.GRID*FortGround.GRID
+			var radius:=FortGround._wanted(staging)
+			var budget:=Time.get_ticks_msec()+10
+			for ci in n:
+				if not FortGround.headless:FortGround._make_coarse(ci)
+				if FortGround._inside(ci,radius):FortGround._make_fine(ci)
+				if Time.get_ticks_msec()>=budget:
+					ticket.set_status("Carving the valley",.05+.18*ci/n)
+					await get_tree().process_frame
+					if not is_instance_valid(ticket) or entry!=ticket:return false
+					budget=Time.get_ticks_msec()+10
+			FortGround.finish_build(staging)
+		if i==3 and staging.entry_meadow:
+			var budget:=Time.get_ticks_msec()+10
+			while staging.entry_meadow.plant_next():
+				if Time.get_ticks_msec()>=budget:
+					await get_tree().process_frame
+					if not is_instance_valid(ticket) or entry!=ticket:return false
+					budget=Time.get_ticks_msec()+10
+	for level in range(2,tier+1):
+		ticket.set_status("Opening Hearth %d"%level,.67+.12*(level-1)/tier)
+		await get_tree().process_frame
+		if not is_instance_valid(ticket) or entry!=ticket:return false
+		staging.set_hearth_level(level)
+	ticket.set_status("Assembling the crew",.81)
+	for id in player_info.keys():
+		if multiplayer.is_server():break
+		await get_tree().process_frame
+		if not is_instance_valid(ticket) or entry!=ticket:return false
+		if player_info.has(id):
+			staging.add_network_player(id,player_info[id])
+			Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	ticket.set_status("Restoring the expedition" if multiplayer.is_server() else "Syncing with the host",.90)
+	await get_tree().process_frame
+	return is_instance_valid(ticket) and entry==ticket
+
+func _install_stage()->void:
+	world=staging;staging=null
+	world.return_to_menu.connect(_leave_game)
+
+func _reveal()->void:
+	last_entry_ms=Time.get_ticks_msec()-entry.started
+	world.process_mode=Node.PROCESS_MODE_INHERIT
+	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+	if not multiplayer.is_server():
+		entry.opened.connect(_entered.bind(world.get_instance_id()))
+	entry.reveal()
+	last_entry_steps=entry.history.duplicate()
+	entry=null
+
+func _entered(instance:int)->void:
+	if is_instance_valid(world) and world.get_instance_id()==instance and not multiplayer.is_server():
+		confirm_entry.rpc_id(1)
+
+@rpc("any_peer","call_remote","reliable")
+func confirm_entry()->void:
+	var id:=multiplayer.get_remote_sender_id()
+	if multiplayer.is_server() and ready_peers.has(id):ready_peers[id]=true
+
 @rpc("any_peer", "call_remote", "reliable")
 func set_lobby_ready(value: bool) -> void:
 	if not multiplayer.is_server() or not lobby_active:return
@@ -752,12 +904,16 @@ func _start_match() -> void:
 	lobby_active = false
 	var resuming:=not pending_save.is_empty()
 	_start_world(int(pending_save.world.expedition.seed) if resuming else -1)
+	_start_party(true)
+
+func _start_party(invite:bool)->void:
+	var resuming:=not pending_save.is_empty()
 	if resuming:FortSave.restore(world,pending_save);pending_save={}
 	world.add_network_player(1, player_info[1])
 	for id in player_info:
 		if id == 1:continue
 		world.prepare_network_player(id, player_info[id])
-		begin_remote.rpc_id(id, player_info, world.expedition.seed_value)
+		if invite:begin_remote.rpc_id(id,player_info,world.expedition.seed_value,world.hearth_level)
 	if not resuming:world.configure_opening_day()
 	if not resuming and not "--fort-test" in OS.get_cmdline_user_args():world.pieces.starter()
 
@@ -793,36 +949,66 @@ func register_player(display_name:String, class_id:int) -> void:
 	if info.name.is_empty():info.name = "Nameless Dwarf"
 	player_info[peer_id] = info
 	if is_instance_valid(world):
-		world.prepare_network_player(peer_id, info)
-		begin_remote.rpc_id(peer_id, player_info, world.expedition.seed_value)
+		begin_remote.rpc_id(peer_id,player_info,world.expedition.seed_value,world.hearth_level)
+	elif is_instance_valid(staging):
+		begin_remote.rpc_id(peer_id,player_info,entry_seed,entry_tier)
 	else:_sync_lobby()
 
 @rpc("any_peer","call_remote","reliable")
 func client_world_ready()->void:
 	if not multiplayer.is_server():return
 	var peer_id:=multiplayer.get_remote_sender_id()
-	if is_instance_valid(world):
-		if not player_info.has(peer_id):return
-		for other_id in _connected_ready():
-			deliver_world.rpc_id(int(other_id),"recv_player",[peer_id,player_info[peer_id]])
-		deliver_world.rpc_id(peer_id,"recv_full",[world.full_state()])
-		var p:FortPlayer=world.players[peer_id]
-		if world.saved_characters.has(p.class_id):
-			deliver_world.rpc_id(peer_id,"recv_teleport",[peer_id,p.position])
-			personal_event.rpc_id(peer_id,"resume_dwarf",{"yaw":p.look_yaw,"pitch":p.look_pitch,"fuel":p.fuel})
-		ready_peers[peer_id]=true
+	if is_instance_valid(staging):waiting[peer_id]=true
+	else:_send_arrival(peer_id)
+
+func _send_arrival(peer_id:int)->void:
+	if not is_instance_valid(world) or not player_info.has(peer_id) or ready_peers.has(peer_id):return
+	world.prepare_network_player(peer_id,player_info[peer_id])
+	for other_id in _connected_ready():
+		deliver_world.rpc_id(other_id,"recv_player",[peer_id,player_info[peer_id]])
+	var p:FortPlayer=world.players[peer_id]
+	var state:Dictionary=world.full_state()
+	state.roster=player_info
+	state.sequence=snapshot_sequence
+	state.view={"yaw":p.look_yaw,"pitch":p.look_pitch,"fuel":p.fuel}
+	p.invulnerable=maxf(p.invulnerable,4.)
+	var bytes:=var_to_bytes(state)
+	enter_world.rpc_id(peer_id,bytes.compress(FileAccess.COMPRESSION_ZSTD),bytes.size())
+	# Deliver world events immediately. Wait for the first rendered frames
+	# before measuring ping so shader compilation isn't counted as latency.
+	ready_peers[peer_id]=false
+
+@rpc("authority","call_remote","reliable")
+func enter_world(packet:PackedByteArray,length:int)->void:
+	if not is_instance_valid(staging):return
+	var bytes:=packet.decompress(length,FileAccess.COMPRESSION_ZSTD) if length>0 and length<=FortSave.LIMIT else PackedByteArray()
+	var state:Variant=bytes_to_var(bytes) if bytes.size()==length and length>0 else null
+	if not state is Dictionary or not state.get("players",{}).has(multiplayer.get_unique_id()):
+		_leave_game("Could not sync the expedition. Rejoin with the same version of Fort.")
+		return
+	player_info=state.roster
+	for id in staging.players.keys():
+		if not player_info.has(id):staging.recv_remove_player(id)
+	for id in player_info:
+		staging.add_network_player(id,player_info[id])
+		if state.players.has(id):staging.players[id].warp=state.players[id].get("warp",0)
+	snapshots.advance(state.sequence)
+	staging.recv_full(state)
+	var p:=staging.local_player()
+	var spawn:Dictionary=state.players[p.peer_id]
+	p.position=spawn.pos;p.target_position=p.position;p.visual_root.rotation.y=spawn.yaw
+	p.look_yaw=state.view.yaw;p.look_pitch=state.view.pitch;p.fuel=state.view.fuel
+	_install_stage()
+	_reveal()
 
 @rpc("authority", "call_remote", "reliable")
-func begin_remote(roster:Dictionary,seed_value:int) -> void:
-	if is_instance_valid(world):return
+func begin_remote(roster:Dictionary,seed_value:int,tier:int) -> void:
+	if is_instance_valid(world) or is_instance_valid(entry) or returning_to_menu:return
 	connecting = false; lobby_active = false
 	player_info = roster
 	# The terrain and sites are seeded during _ready, before the first full
 	# snapshot. Joining a saved kingdom must use the host's seed from frame one.
-	_start_world(seed_value)
-	for raw_id in roster:
-		world.add_network_player(int(raw_id), roster[raw_id])
-	client_world_ready.rpc_id(1)
+	if await _stage_world(seed_value,tier):client_world_ready.rpc_id(1)
 
 @rpc("authority","call_remote","reliable")
 func connection_rejected()->void:
@@ -841,8 +1027,11 @@ func retry_expedition()->void:
 @rpc("authority","call_remote","reliable")
 func restart_remote(roster:Dictionary,value:int)->void:
 	if multiplayer.is_server():return
-	_restart(roster,value)
-	client_world_ready.rpc_id(1)
+	if is_instance_valid(world):
+		remove_child(world);world.queue_free();world=null
+	if is_instance_valid(staging):remove_child(staging);staging.queue_free();staging=null
+	if is_instance_valid(entry):entry.queue_free();entry=null
+	begin_remote(roster,value,1)
 
 func _restart(roster:Dictionary,value:int)->void:
 	if is_instance_valid(world):
@@ -867,6 +1056,8 @@ func _start_world(value:=-1) -> void:
 	world.return_to_menu.connect(_leave_game)
 
 func _on_peer_disconnected(peer_id:int) -> void:
+	probes.erase(peer_id);pings.erase(peer_id)
+	waiting.erase(peer_id)
 	ready_peers.erase(peer_id)
 	player_info.erase(peer_id)
 	if is_instance_valid(world): world.remove_network_player(peer_id)
@@ -888,6 +1079,11 @@ func _on_server_disconnected() -> void:
 func _leave_game(reason:="Returned to title.") -> void:
 	if returning_to_menu:return
 	returning_to_menu=true
+	pings.clear();probes.clear();probe_at=0
+	snapshots=FortSnapshots.new();snapshot_sequence=0
+	waiting.clear()
+	if is_instance_valid(entry):entry.queue_free();entry=null
+	if is_instance_valid(staging):staging.queue_free();staging=null
 	if relay.edition:relay.leave()
 	recovered_save=false
 	pending_save={}
@@ -917,6 +1113,7 @@ func _leave_game(reason:="Returned to title.") -> void:
 
 func broadcast_world(method:String,args:Array)->void:
 	if not multiplayer.is_server() or not is_instance_valid(world):return
+	if method=="recv_full":args[0].sequence=snapshot_sequence
 	if method=="recv_end" and args.size()==1:args=args+[world.director.report()]
 	world.receive(method,args)
 	for id in _connected_ready():deliver_world.rpc_id(id,method,args)
@@ -930,7 +1127,11 @@ func broadcast_snapshot(state:Dictionary,packed:Array[PackedByteArray]=[])->void
 	var base:=state.duplicate()
 	base.enemies={}
 	var packet:=var_to_bytes(base).compress(FileAccess.COMPRESSION_GZIP)
-	for id in peers:deliver_snapshot.rpc_id(id,packet)
+	snapshot_sequence+=1
+	var count:=ceili(float(packet.size())/FortSnapshots.PAYLOAD)
+	for i in count:
+		var part:=packet if count==1 else packet.slice(i*FortSnapshots.PAYLOAD,(i+1)*FortSnapshots.PAYLOAD)
+		for id in peers:deliver_snapshot.rpc_id(id,snapshot_sequence,i,count,part)
 	var batch:Dictionary={}
 	for enemy_id in swarm:
 		batch[enemy_id]=swarm[enemy_id]
@@ -955,10 +1156,14 @@ func _connected_ready()->Array[int]:
 
 @rpc("authority","call_remote","reliable")
 func deliver_world(method:String,args:Array)->void:
+	if method=="recv_full":snapshots.advance(args[0].get("sequence",0))
 	if is_instance_valid(world):world.receive(method,args)
 
-@rpc("authority","call_remote","unreliable_ordered",1)
-func deliver_snapshot(packet:PackedByteArray)->void:
+@rpc("authority","call_remote","unreliable",1)
+func deliver_snapshot(sequence:int,index:int,total:int,part:PackedByteArray)->void:
+	if not is_instance_valid(world):return
+	var packet:=snapshots.collect(sequence,index,total,part)
+	if packet.is_empty():return
 	var state:Variant=bytes_to_var(packet.decompress_dynamic(262144,FileAccess.COMPRESSION_GZIP))
 	if is_instance_valid(world) and state is Dictionary:world.recv_snapshot(state)
 
@@ -976,10 +1181,24 @@ func submit_action(kind:String,data:Dictionary)->void:
 	if multiplayer.is_server() and is_instance_valid(world):
 		world.server_action(multiplayer.get_remote_sender_id(),kind,data)
 
-@rpc("any_peer","call_remote","unreliable_ordered",1)
-func submit_movement(pos:Vector3,yaw:float,motion:Vector3)->void:
-	if multiplayer.is_server() and is_instance_valid(world):
-		world.accept_movement(multiplayer.get_remote_sender_id(),pos,yaw,motion)
+var motion_timer:=0.
+func _physics_process(delta:float)->void:
+	if ready_peers.is_empty() or not is_instance_valid(world) or not world.is_processing() or world.ended:return
+	motion_timer-=delta
+	if motion_timer>0:return
+	motion_timer=maxf(0.,motion_timer+1./30.)
+	var packet:=FortMotion.pack(world.players,Time.get_ticks_msec())
+	for id in _connected_ready():deliver_motion.rpc_id(id,packet)
+
+@rpc("authority","call_remote","unreliable_ordered",3)
+func deliver_motion(packet:PackedByteArray)->void:
+	if is_instance_valid(world):FortMotion.receive(world.players,packet,Time.get_ticks_msec())
+
+@rpc("any_peer","call_remote","unreliable_ordered",3)
+func submit_movement(pos:Vector3,yaw:float,motion:Vector3,stamp:int,warp:int)->void:
+	var id:=multiplayer.get_remote_sender_id()
+	if multiplayer.is_server() and is_instance_valid(world) and ready_peers.has(id) and stamp>=0 and warp>=0:
+		world.accept_movement(id,pos,yaw,motion,stamp,warp)
 
 func send_personal_event(id:int,kind:String,data:Dictionary)->void:
 	if ready_peers.has(id):personal_event.rpc_id(id,kind,data)

@@ -54,8 +54,6 @@ static func ensure_buses()->void:
 		AudioServer.add_bus();AudioServer.set_bus_name(AudioServer.bus_count-1,title);AudioServer.set_bus_send(AudioServer.bus_count-1,"Master")
 
 func _ready()->void:
-	for kind in ["hit","chop","mine","build","deposit","ability","shot","hurt","night","dawn","step","hammer","crossbow","arc","frost_shell","fuse","blast","gate_move","gate_stop"]:
-		tones[kind]=_synthesize(kind)
 	if silent:return
 	ensure_buses()
 	for kind in FILES:
@@ -64,6 +62,10 @@ func _ready()->void:
 			var path:String=DIR+"sfx/"+file+".ogg"
 			if ResourceLoader.exists(path):list.append(load(path))
 		if not list.is_empty():clips[kind]=list
+	# Synthesizing an entire second sound bank stalled world entry, even
+	# when the recorded version of every effect was already available.
+	for kind in ["hit","chop","mine","build","deposit","ability","shot","hurt","night","dawn","step","hammer","crossbow","arc","frost_shell","fuse","blast","gate_move","gate_stop"]:
+		if not clips.has(kind):tones[kind]=_synthesize(kind)
 	for role in 4:
 		for line in LINES:
 			var path:="%svoice/%d_%s.ogg"%[DIR,role,line]

@@ -26,12 +26,14 @@ func run()->void:
 		p.position=w.castle.rooms["1:0:0"].sign;p.carrying={"wood":3};w.castle.fund(1,"1:0:0",false,w.castle.revision);p.position=Vector3(0,.6,4)
 		for cls in range(1,4):
 			w.add_network_player(100+cls,{"name":"Old dwarf","class":cls});var guest:FortPlayer=w.players[100+cls]
-			guest.health=40+cls;guest.carrying={"iron":cls};guest.position=Vector3(cls*2,.7,5);guest.look_yaw=.25*cls;guest.fuel=30+cls
+			# Fuel caps at four when the first grounded physics tick runs.
+			guest.health=40+cls;guest.carrying={"iron":cls};guest.position=Vector3(cls*2,.7,5);guest.look_yaw=.25*cls;guest.fuel=.85*cls
 			guest.owned_weapons=PackedStringArray(["Axe","Crossbow"]);guest.equip_weapon("Crossbow");guest.loadout_revision=3;guest.apply_weapon_levels({"Crossbow":2},3);w.recv_remove_player(100+cls)
 		verify(FortSave.write_slot("slot1",w)=="","host saves old disconnected player IDs")
 		var checkpoint:Dictionary=FortSave.read_slot("slot1").data
 		main._leave_game("resume test");await wait(.1);main.port_edit.value=24697;main.pending_save=checkpoint;main._host();main._start_match();w=main.world
 		w.local_player().set_physics_process(false)
+		w.hud.fps_toggle.button_pressed=false
 		verify(w.frontier.has_node("HollowbackRidge") and w.resource_nodes[29000].amount==0,"save reload preserves the terrain and depleted cavern deposits")
 		verify(await until(func():return w.players.size()==4 and main.ready_peers.size()==3),"four players join a resumed expedition")
 		verify(w.wave==7 and w.phase_time>510 and w.phase_time<543,"saved day clock continues without restarting")
@@ -59,7 +61,9 @@ func run()->void:
 		verify(await until(func():return p.weapon=="Crossbow" and p.position.z>4),"saved equipment and local position arrive reliably")
 		p.set_physics_process(false)
 		verify(p.health==40+p.class_id and p.carrying.get("iron",0)==p.class_id and p.weapon_levels.get("Crossbow",0)==2,"client sees restored health, inventory and weapon upgrade")
-		verify(is_equal_approx(p.look_yaw,.25*p.class_id) and absf(p.fuel-(30+p.class_id))<2,"client view direction and fuel restored")
+		verify(is_equal_approx(p.look_yaw,.25*p.class_id),"client view direction restored")
+		var restored:=.85*p.class_id
+		verify(p.fuel>=restored-.001 and p.fuel<restored+.35,"client fuel restored within one quarter second of recharge")
 		verify(FortSave.write_slot("slot1",w).contains("host"),"clients cannot write expedition checkpoints")
 		w.hud.fps_toggle.button_pressed=true;await wait(.1)
 		verify(w.hud.fps_counter.visible and w.hud.fps_counter.text.ends_with(" FPS"),"client can enable its local FPS counter")

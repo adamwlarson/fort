@@ -184,7 +184,7 @@ func _ready() -> void:
 		level.value_changed.connect(func(value):
 			var bus:=AudioServer.get_bus_index(bus_title)
 			if bus>=0:AudioServer.set_bus_volume_db(bus,linear_to_db(maxf(value/.8,.0001)));AudioServer.set_bus_mute(bus,value<=0.0))
-	fps_toggle=CheckButton.new();fps_toggle.text="Show FPS counter";fps_toggle.tooltip_text="Display this computer's frames per second. Saved locally.";settings.add_child(fps_toggle)
+	fps_toggle=CheckButton.new();fps_toggle.text="FPS and ping   ·   F3";fps_toggle.tooltip_text="Local frame rate and round-trip time to the host. Hosts see the highest crew ping.";settings.add_child(fps_toggle)
 	var relay:=get_node("/root/Buildcade")
 	if relay.role=="host":
 		var invite:=Button.new()
@@ -222,8 +222,13 @@ func _ready() -> void:
 	siege_indicators=FortSiegeIndicators.new();siege_indicators.world=world;add_child(siege_indicators)
 	var piece_bar:=FortPieceBar.new();piece_bar.world=world;piece_bar.name="PieceBar";add_child(piece_bar)
 	weapon_label=label(null,Vector2(-400,-400),12,FortInterface.GOLD);weapon_label.hide()
-	fps_counter=label(null,Vector2(368,44),11,FortInterface.PAPER);fps_counter.size=Vector2(70,22);fps_counter.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	var config:=ConfigFile.new();config.load(fps_settings_path());var preference:Variant=config.get_value("display","show_fps",false)
+	var metrics:=CanvasLayer.new();metrics.layer=30;world.add_child.call_deferred(metrics)
+	fps_counter=label(null,Vector2(18,579),13,FortInterface.PAPER)
+	remove_child(fps_counter);metrics.add_child(fps_counter)
+	fps_counter.size=Vector2(206,26);fps_counter.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	fps_counter.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	fps_counter.add_theme_stylebox_override("normal",FortInterface.banner(Color("081722e8"),Color("93734c")))
+	var config:=ConfigFile.new();config.load(fps_settings_path());var preference:Variant=config.get_value("display","show_fps",true)
 	fps_toggle.button_pressed=preference is bool and preference;fps_counter.visible=fps_toggle.button_pressed
 	fps_toggle.toggled.connect(set_fps_display)
 	var reduced:Variant=config.get_value("display","reduced_flash",false)
@@ -297,10 +302,24 @@ func bar(parent:Node,pos:Vector2,size:Vector2,color:Color)->ProgressBar:
 	item.size=size
 	return item
 
+func _input(event:InputEvent)->void:
+	if event is InputEventKey and event.keycode==KEY_F3 and event.pressed and not event.echo:
+		fps_toggle.button_pressed=not fps_toggle.button_pressed
+		get_viewport().set_input_as_handled()
+
 func _process(delta:float)->void:
 	if fps_counter.visible:
 		fps_refresh-=delta
-		if fps_refresh<=0:fps_counter.text="%d FPS"%Engine.get_frames_per_second();fps_refresh=.25
+		if fps_refresh<=0:
+			fps_refresh=.25
+			var prefix:=""
+			var rtt:=-1
+			if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+				rtt=world.get_parent().crew_ping()
+				prefix="Crew max  " if multiplayer.is_server() else "Ping  "
+				prefix+=("%d ms"%rtt if rtt>=0 else "—")+"   ·   "
+			fps_counter.text=prefix+"%d FPS"%Engine.get_frames_per_second()
+			fps_counter.add_theme_color_override("font_color",FortInterface.WARNING if rtt>160 else FortInterface.PAPER)
 	damage.color.a=move_toward(damage.color.a,0,delta*0.8)
 	if not is_instance_valid(world) or (world.vaults and world.vaults.local()) or (world.kingdom and world.kingdom.local()):return
 	menu_scrim.visible=world.menu_open

@@ -1,5 +1,11 @@
 # Fort · Connecting up to eight dwarves
 
+## Entering a shared expedition in Fort 52
+
+Use the same Fort version as the rest of your crew. A loading screen tracks terrain, settlements and equipment. Guests wait for the host's current expedition before the screen fades. **Esc** leaves during loading. To try again, use the same room code if the host is still there.
+
+**F3** or **Esc → Settings → FPS and ping** toggles the local counter. A previous display preference carries over. FPS counts rendered frames on your machine. Ping measures a round trip to the host in milliseconds, including the relay when playing through Buildcade. Hosts see the highest crew ping. A dash means a reading is pending, stale or no guest is connected. In solo play only FPS appears.
+
 ## Buildcade rooms
 
 1. Sign in and start Fort with **Play**. Everyone needs the same update. Keep the launcher open.

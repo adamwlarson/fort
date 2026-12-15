@@ -57,6 +57,9 @@ var jump_buffer := 0.0
 var fuel := 4.0
 var target_position := Vector3.ZERO
 var target_yaw := 0.0
+var motion:=FortMotion.new()
+var warp:=0
+var presentation:Node3D
 var remote_moving := false
 var dash_time := 0.0
 var world: Node3D
@@ -147,8 +150,10 @@ func _ready() -> void:
 	horse_shape.shape=FortRecovery.capsule(FortRecovery.COB_RADIUS,FortRecovery.COB_LENGTH)
 	horse_shape.disabled=true
 	add_child(horse_shape)
+	presentation=Node3D.new()
+	add_child(presentation)
 	visual_root = Node3D.new()
-	add_child(visual_root)
+	presentation.add_child(visual_root)
 	var dwarf:Node3D=FortArt.dwarf(class_id)
 	dwarf_visual=dwarf
 	# The authored rig faces +Z, matching visual_root's movement heading.
@@ -165,7 +170,7 @@ func _ready() -> void:
 	nameplate = Visuals.label_3d(display_name, GameData.class_data(class_id).color.lightened(0.3), 1.95)
 	nameplate.font_size = 24
 	nameplate.visible = not is_local_player()
-	add_child(nameplate)
+	presentation.add_child(nameplate)
 	camera_pivot = Node3D.new()
 	camera_pivot.position.y = 1.3
 	add_child(camera_pivot)
@@ -345,6 +350,34 @@ func _hoofbeats(horse:AnimationPlayer,wet:bool)->void:
 			world.sound.play_at("hoof" if i%2==0 else "hoof_pair",position,-11. if paved else -15.,1.12 if paved else .89,30.)
 	hoof_phase=phase
 
+func reset_motion()->void:
+	motion.reset()
+	presentation.transform=Transform3D.IDENTITY
+	remote_moving=false
+	send_timer=0.
+
+func remote_pose(stamp:int,at:Vector3,angle:float,speed:Vector3,now:int)->void:
+	if not motion.push(stamp,at,angle,speed,now):return
+	# Immediate gameplay and collision position. Only the attached artwork,
+	# including the mount, equipment and nameplate, follows the render clock.
+	position=at;target_position=at;target_yaw=angle
+	visual_root.rotation.y=angle
+	velocity=speed
+	_draw_remote()
+
+func _draw_remote()->void:
+	presentation.position=motion.position-position
+	presentation.rotation.y=angle_difference(visual_root.rotation.y,motion.yaw)
+	remote_moving=Vector2(motion.velocity.x,motion.velocity.z).length()>.2
+
+func _process(_delta:float)->void:
+	if motion.frames.is_empty():return
+	if health<=0 or mounted_ballista>=0 or position.distance_squared_to(target_position)>.25:
+		reset_motion()
+		return
+	motion.sample(Time.get_ticks_msec())
+	_draw_remote()
+
 func _physics_process(delta: float) -> void:
 	attack_cooldown = maxf(0, attack_cooldown - delta)
 	attack_buffer=maxf(0,attack_buffer-delta)
@@ -361,9 +394,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			buff_light=OmniLight3D.new();buff_light.light_color=Color("#7ff0d2");buff_light.light_energy=.9;buff_light.omni_range=9.0;buff_light.position=Vector3(0,1.4,0);add_child(buff_light)
 	if not is_local_player():
-		position = position.lerp(target_position, 1.0 - exp(-18.0 * delta))
 		_footsteps(position.y<=world.castle.floor_at(position)+.25 if world and world.castle else true,velocity.y)
-		visual_root.rotation.y = lerp_angle(visual_root.rotation.y, target_yaw, 1.0 - exp(-18.0 * delta))
 		if FortMounts.riding(travel_mode):horse_shape.transform=FortRecovery.horse_pose(visual_root.rotation.y)
 		return
 	camera_pivot.rotation = Vector3(look_pitch, look_yaw, 0)
@@ -495,7 +526,7 @@ func _physics_process(delta: float) -> void:
 			horse_shape.transform=FortRecovery.horse_pose(horse_heading)
 	send_timer -= delta
 	if send_timer <= 0:
-		send_timer = 0.05
+		send_timer = maxf(0.,send_timer+1./30.)
 		world.send_movement(position, visual_root.rotation.y, velocity)
 
 func _animate(delta: float) -> void:
@@ -511,7 +542,8 @@ func _animate(delta: float) -> void:
 		var ammo:=weapon_visual.find_child("LoadedAmmo*",true,false)
 		if ammo:ammo.visible=not (action_kind=="attack" and action_time>0.22 and action_time<0.93)
 	if not animation_player:return
-	var speed:=Vector2(velocity.x,velocity.z).length()
+	var visual_velocity:=velocity if motion.frames.is_empty() else motion.velocity
+	var speed:=Vector2(visual_velocity.x,visual_velocity.z).length()
 	# Keep the jump through its apex when vertical velocity briefly passes zero.
 	if is_on_floor():airborne_hold=0.
 	elif absf(velocity.y)>1.6:airborne_hold=.18
@@ -533,7 +565,7 @@ func _animate(delta: float) -> void:
 	elif is_instance_valid(mount_visual):
 		FortArt.animate_mount(mount_visual,Time.get_ticks_msec()*.001,speed,fuel>0 and velocity.y>0,airborne)
 	# Follow the turn with the shoulders, never the camera or physics capsule.
-	var heading:=visual_root.rotation.y
+	var heading:=visual_root.rotation.y+presentation.rotation.y
 	var yaw_rate:=angle_difference(last_heading,heading)/maxf(delta,.0001)
 	last_heading=heading
 	var bank:=clampf(-yaw_rate*.018,-.138,.138)*smoothstep(1.,6.,speed) if action_time<=0 else 0.
