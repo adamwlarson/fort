@@ -153,10 +153,19 @@ func run()->void:
 	v.s.index=9;d.enter("raid",false)
 	v.hit(1,0,900.,v.s.center)
 	check(v.s.life==v.s.max,"cinematic arrival")
-	v.tick(3.7);v.sequence=1;v.telegraph([1,9]);v.tick(2.8)
+	v.tick(3.7);v.sequence=1;v.telegraph([1,9])
+	# The starting positions overlap some random collapse patterns. Separate
+	# the initial impact from walking into an already open crack.
+	p.position=B.at(Vector2.ZERO)
+	guest.position=B.at(D.split(v.s.fall[0]));guest.invulnerable=0.
+	var before_break:=guest.health
+	v.tick(2.8)
 	check(v.s.broken.size()==2,"boss destroys arena")
+	var after_break:=guest.health
+	check(after_break<before_break,"the initial collapse hurts a dwarf standing over the crack")
 	p.invulnerable=0.;p.position=B.at(D.split(v.s.broken[0]));var hp:=p.health;v.tick(.1)
 	check(p.health<hp and not D.crag(B.flat(p.position),v.s.broken),"collapse catches a dwarf on the inner ring")
+	check(guest.health==after_break and not D.crag(B.flat(guest.position),v.s.broken),"the rescue cannot deal a second hit during recovery")
 	v.hit(1,0,v.s.max,v.s.center)
 	var amount:int=v.s.cargo
 	v.hit(1,0,999.,v.s.foes[0].pos);v.hit(9,0,999.,v.s.foes[0].pos)

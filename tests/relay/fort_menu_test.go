@@ -44,7 +44,7 @@ func TestFortMenu(t *testing.T) {
 	for _, entry := range []struct{ name, key string }{{"host", pair.Host}, {"guest", pair.Guest}, {"offline", ""}} {
 		l := newLibrary(t.TempDir(), pair.Origin)
 		if entry.key != "" {
-			checkErr(t, l.pair(entry.key))
+			checkErr(t, l.pair(entry.key, false))
 		}
 		files := filepath.Join(l.dir(1), "files")
 		checkErr(t, os.MkdirAll(files, 0700))

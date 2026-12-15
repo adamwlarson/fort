@@ -16,7 +16,7 @@ func _draw()->void:
 	var camera:=p.camera
 	for e in world.enemies.values():
 		if e.hp<=0 or e.hp>=e.max_hp:continue
-		var boss:bool=e.kind=="Colossus" or e.kind in FortEncounters.DRAGONS
+		var boss:bool=e.kind in ["Colossus","Vargan"] or e.kind in FortEncounters.DRAGONS
 		if p.position.distance_to(e.node.position)>(90 if boss else 40):continue
 		var point:Vector3=e.label.global_position+Vector3.UP*.18
 		if camera.is_position_behind(point):continue

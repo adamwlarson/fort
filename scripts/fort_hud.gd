@@ -15,6 +15,21 @@ var economy: Label
 var crew: Label
 var crew_right:Label
 var objective: Label
+
+func _marshal_bar()->void:
+	if not objective.text.begins_with("VARGAN"):return
+	var boss:Dictionary=world.enemies.get(FortEncounters.Legion.MARSHAL,{})
+	if boss.get("kind")!="Vargan":return
+	var hp:=clampf(float(boss.hp)/boss.max_hp,0.,1.)
+	var y:=objective.size.y-3.
+	var span:=objective.size.x-82.
+	objective.draw_rect(Rect2(40.,y-1.,span+2.,6.),Color("150f1b"))
+	objective.draw_rect(Rect2(41.,y,span,4.),Color("5b2332"))
+	objective.draw_rect(Rect2(41.,y,span*hp,4.),Color("ff8758") if hp<.5 else Color("ed4661"))
+	for x in [41.,objective.size.x*.5,41.+span]:
+		var point:=Vector2(x,y+2.)
+		objective.draw_colored_polygon(PackedVector2Array([point+Vector2.UP*5,point+Vector2.RIGHT*4,point+Vector2.DOWN*5,point+Vector2.LEFT*4]),FortInterface.GOLD)
+
 var guide_marker:Label
 var prompt: Label
 var pack: Label
@@ -95,6 +110,7 @@ func _ready() -> void:
 	objective.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	var ribbon:=FortInterface.banner()
 	objective.add_theme_stylebox_override("normal",ribbon)
+	objective.draw.connect(_marshal_bar)
 	objective.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	guide_marker=label(null,Vector2.ZERO,14,Color("#ffe19a"))
 	guide_marker.size=Vector2(170,48)
@@ -332,6 +348,7 @@ func _process(delta:float)->void:
 	down_banner.text="     ".join(downed)
 	down_banner.visible=not downed.is_empty() and not world.menu_open and not world.ended
 	objective.text=world.objective_text()
+	if objective.text.begins_with("VARGAN"):objective.queue_redraw()
 	objective.visible=not world.menu_open and not world.ended and (map.mode!=3 or world.local_build_mode)
 	objective.size=Vector2(500 if world.local_build_mode else 518,37)
 	notice.position.x=373 if world.local_build_mode else 340

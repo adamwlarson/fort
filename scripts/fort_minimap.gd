@@ -276,6 +276,14 @@ func _draw()->void:
 		var trail:=point(world.roads.trails.target(p.position))
 		if inside(trail,8):diamond(trail,Color("#ff9964"),5.)
 	var goal:Vector3=world.hud.journal.goal
+	var keep:=world.encounters.legion.keep()
+	if not keep.is_empty() and not keep.get("razed",false) and (mode==3 or not world.is_night):
+		var flag:=point(keep.spec.pos).limit_length(RADIUS-12.)
+		var color:=Color("78edda") if world.encounters.legion.held else Color("ff8665")
+		if flag.length()>10.:
+			diamond(flag,color,6.)
+			draw_arc(flag,8.,0,TAU,24,color,1.6,true)
+			if mode==3:caption(flag+Vector2(-34.,-12.),"Briarwatch",color,13)
 	if goal.is_finite() and not world.is_night:
 		var pin:=point(goal).limit_length(RADIUS-8.)
 		if pin.length()>11.:

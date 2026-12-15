@@ -150,7 +150,15 @@ func _think(id:int,e:Dictionary,body:CharacterBody3D)->void:
 	if c>=0:
 		grid=true
 		var direct:=false
-		if hunting and gap<12.0 and field.line(pos,goal):direct=true
+		if hunting and gap<12.0 and field.line(pos,goal):
+			direct=true
+			# Prowlers hook across an open flank for one second, then commit.
+			# Solid cells and player taunts always take priority over circling.
+			if e.kind=="Prowler" and gap>3. and not taunted:
+				if now>float(e.get("hook_until",-6.))+4.:e.hook_until=now+1.
+				if now<float(e.get("hook_until",0.)):
+					var arc:=goal+pos.direction_to(goal).cross(Vector3.UP)*(3. if id%2 else -3.)
+					if field.line(pos,arc):aim=arc
 		elif e.kind=="Brute" or e.kind=="Sapper":
 			# Breachers do not look for the gate.
 			var block:=field.first_block(pos,goal,30.0)

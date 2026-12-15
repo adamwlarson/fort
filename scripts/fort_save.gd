@@ -36,9 +36,12 @@ static func capture(w:FortWorld)->Dictionary:
 	data.world.vaults=w.vaults.persist()
 	data.world.kingdom=w.kingdom.s.duplicate(true)
 	data.world.erase("vault_pulse")
+	data.world.erase("briar_warnings")
 	for p in w.players.values():data.characters[p.class_id]=player_state(p)
 	for id in w.enemies:
 		data.enemies[id]=clean(w.enemies[id]);data.enemies[id]["position"]=w.enemies[id].node.position
+		# References inside effect lists otherwise become null entries on disk.
+		for field in ["meshes","smoke","flash_until"]:data.enemies[id].erase(field)
 	for id in w.defenses:
 		var d:Dictionary=w.defenses[id];data.defenses[id]=clean(d)
 		data.defenses[id]["position"]=d.node.position;data.defenses[id]["rotation"]=d.node.rotation.y
@@ -104,7 +107,20 @@ static func validate(data:Variant)->String:
 		if not id is int or not data.enemies[id] is Dictionary:return "Invalid enemy record"
 		var e:Dictionary=data.enemies[id]
 		if not e.has_all(["kind","position","hp","max_hp","camp"]):return "Invalid saved enemy"
-		if e.kind not in ["Raider","Brute","Sapper","Ashwing","EmberRunner","Chieftain","Cinderlobber","Bombwing","Shieldguard","Hexer","Colossus","Prowler","FireArcher","Razorback","Direwolf","Stonebear","Emberdrake","Frostwyrm","Briarhart","Gloamwing"] and not FortWildlife.is_fauna(str(e.kind)):return "Unknown enemy type"
+		if e.kind not in ["Raider","Brute","Sapper","Ashwing","EmberRunner","Chieftain","Cinderlobber","Bombwing","Shieldguard","Hexer","Colossus","Prowler","FireArcher","Razorback","Direwolf","Stonebear","Emberdrake","Frostwyrm","Briarhart","Gloamwing"] and e.kind not in FortEncounters.Legion.KINDS and not FortWildlife.is_fauna(str(e.kind)):return "Unknown enemy type"
+		if e.kind in FortEncounters.Legion.KINDS:
+			if not e.camp is int:return "Invalid Legion camp"
+			var site_id:=FortEncounters.site_id(e.camp)
+			if e.kind=="Vargan" and site_id!=FortEncounters.Legion.KEEP:return "Invalid command post"
+			if e.camp!=-1:
+				if not s.encounters.get("sites") is Dictionary or not s.encounters.sites.get(site_id) is Dictionary:return "Missing Legion camp"
+				if not s.expedition.seed is int:return "Invalid map seed"
+				var found:=false
+				for spec in FortEncounters.layout(s.expedition.seed):
+					if spec.id==site_id and spec.type=="camp" and spec.tier<=s.hearth_level:
+						found=true
+						break
+				if not found:return "Unknown Legion camp"
 		if not e.position is Vector3 or not e.position.is_finite():return "Invalid enemy position"
 	for id in data.resources:
 		var r:Variant=data.resources[id]
@@ -130,6 +146,7 @@ static func validate(data:Variant)->String:
 			if not record is Dictionary or not record.has_all(["id","pos","kind","yaw"]):return "Invalid perimeter segment"
 			if not number(record.id) or not record.pos is Vector3 or not record.pos.is_finite() or not number(record.yaw) or record.kind not in ["CastleWall","CastleGate"]:return "Invalid perimeter segment"
 	if not FortWorld.Kingdom.B.valid(s.get("kingdom",{})):return "Invalid kingdom charter"
+	if not FortEncounters.Legion.valid(s.encounters.get("legion",{})):return "Invalid Blackthorn campaign"
 	if not FortVaults.valid(s.get("vaults",{})):return "Invalid dungeon history"
 	if not FortSmith.valid(s.get("smith",{})):return "Invalid personal equipment"
 	for key in FortSmith.C.REFINED:
@@ -231,13 +248,24 @@ static func restore(w:FortWorld,data:Dictionary)->void:
 	# Older saves need their gates sited after the player’s buildings are restored.
 	w.kingdom.restore(s.get("kingdom",{}))
 	w.vaults.restore(s.get("vaults",{}))
+	var old_outpost:bool=not s.encounters.has("legion")
+	if old_outpost:
+		for character in w.saved_characters.values():
+			character.position=w.encounters.legion.legacy_position(character.position)
 	for id in data.enemies:
 		var saved:Dictionary=data.enemies[id];var elite_speed:=0.0
-		w.recv_enemy(id,saved.kind,saved.position,saved.max_hp,saved.camp,str(saved.get("elite","")))
-		var e:Dictionary=w.enemies[id];elite_speed=float(e.speed);e.merge(saved,true);e.speed=elite_speed
+		var position:Vector3=w.encounters.legion.legacy_position(saved.position) if old_outpost else saved.position
+		w.recv_enemy(id,saved.kind,position,saved.max_hp,saved.camp,str(saved.get("elite","")))
+		var e:Dictionary=w.enemies[id];elite_speed=float(e.speed)
+		# Older slots can contain cached render lists from before a hit.
+		var runtime:Dictionary=saved.duplicate()
+		for field in ["meshes","smoke","flash_until"]:runtime.erase(field)
+		e.merge(runtime,true);e.speed=elite_speed
 		# Resume ongoing enemies, but re-telegraph attacks instead of invisible saved projectiles.
 		for k in ["windup","slam_at","strike_at","dive_at","fuse_at"]:e[k]=0.0
 		for key in ["vale_cast","vale_alert","vale_at","vale_heading","vale_finish","tailwind_until"]:e.erase(key)
+		for key in ["briar_cast","briar_at","briar_point","bite_id","think_next","briar_dir","route_next"]:e.erase(key)
+		if e.has("legion"):e.cool=w.clock+1.5
 		e.erase("swing_target");e.think_at=0.0
 		e.erase("pinned_until")
 		e.attack=maxf(2.0,e.attack);e.taunt=-1;e.route_until=0;e.route_points=[]

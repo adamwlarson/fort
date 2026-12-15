@@ -77,7 +77,7 @@ func break_mask(world:Node3D,e:Dictionary)->void:
 	var camera:=world.get_viewport().get_camera_3d()
 	var pos:Vector3=e.node.position
 	if not camera or camera.global_position.distance_squared_to(pos)>576 or not camera.is_position_in_frustum(pos+Vector3.UP):return
-	var h:float=MASK_HEIGHT[e.kind]
+	var h:float=MASK_HEIGHT.get(e.kind,e.get("aim_height",1.15))
 	var fragments:=FortParticles.emitter("Porcelain",10 if e.kind=="Brute" else 6,.54,chips)
 	fragments.one_shot=true
 	fragments.explosiveness=.99

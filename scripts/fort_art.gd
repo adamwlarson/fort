@@ -12,7 +12,7 @@ static var dwarf_palette:Dictionary = {}
 static var swarm_meshes:Dictionary = {}
 static var scene_cache:Dictionary = {}
 
-const KILN_CAST := {"Raider":"raider","Brute":"brute","EmberRunner":"emberrunner","Sapper":"sapper","Briarhart":"briarhart","Gloamwing":"gloamwing"}
+const KILN_CAST := {"Raider":"raider","Brute":"brute","EmberRunner":"emberrunner","Sapper":"sapper","Briarhart":"briarhart","Gloamwing":"gloamwing","Vargan":"vargan","Thornshield":"thornshield","Thornseer":"thornseer","Briarhound":"briarhound"}
 static var kiln_paint:ShaderMaterial
 static var kiln_buildings:ShaderMaterial
 static var kiln_windup:ShaderMaterial

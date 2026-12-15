@@ -2,7 +2,7 @@ class_name FortBalance
 extends RefCounted
 
 # Threat points, not hit points: specialists consume a larger part of each assault.
-const COST := {"Raider":10,"EmberRunner":13,"Brute":30,"Ashwing":18,"Sapper":25,"Cinderlobber":30,"Bombwing":35,"FireArcher":22,"Shieldguard":24,"Prowler":16,"Hexer":32,"Briarhart":32,"Gloamwing":38}
+const COST := {"Raider":10,"EmberRunner":13,"Brute":30,"Ashwing":18,"Sapper":25,"Cinderlobber":30,"Bombwing":35,"FireArcher":22,"Shieldguard":24,"Prowler":16,"Hexer":32,"Briarhart":32,"Gloamwing":38,"Thornshield":31,"Thornseer":35,"Briarhound":18}
 const CREW := [1.0,1.75,2.6,3.5,4.45,5.45,6.5,7.6]
 const FRONT_NAMES := ["SOUTH","EAST","NORTH","WEST"]
 ## Fort 34: the horde. Every raid brings HORDE times as many raiders as it did in Fort 33,

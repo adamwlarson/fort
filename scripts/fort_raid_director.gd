@@ -141,6 +141,7 @@ func tick(delta:float)->void:
 	next_spawn=elapsed+.1
 	# Bound work per frame and spread each finite packet over its release window.
 	var due:=mini(allowance,int(allowance*clampf((elapsed-pulse_start(pulse)+.35)/(pulse_end(pulse)-pulse_start(pulse)),0,1)))
+	if world.encounters and world.encounters.legion.packet(self,counts,due):return
 	# A handful each tenth of a second, so a big pulse never lands on one frame.
 	for i in 4:
 		if counts.all>=world.raid_cap() or pulse_spent+10>due:break

@@ -3,6 +3,8 @@ extends RefCounted
 
 const CREATURES := ["Razorback","Direwolf","Stonebear","Emberdrake","Frostwyrm"]
 const DRAGONS := ["Emberdrake","Frostwyrm"]
+const Legion=preload("res://scripts/fort_blackthorn.gd")
+var legion:Legion
 const TYPES := ["cache","beasts","camp","shrine","ruins","dragon"]
 const TITLES := {"cache":"Lost Caravan","beasts":"Beast Den","camp":"Blackthorn Outpost","shrine":"Forgotten Shrine","ruins":"Starwatch Ruins","dragon":"Dragon Roost"}
 const COLORS := {"cache":Color("#e9c56e"),"beasts":Color("#baaa77"),"camp":Color("#de986b"),"shrine":Color("#9bd6cb"),"ruins":Color("#c0b3db"),"dragon":Color("#f28c65")}
@@ -14,7 +16,9 @@ var revision := 0
 var unlocked: PackedStringArray = []
 var next_check := 0.0
 
-func _init(w: FortWorld) -> void: world = w
+func _init(w: FortWorld) -> void:
+	world=w
+	legion=Legion.new(w)
 static func is_wild(camp: int) -> bool: return camp <= -1000
 static func site_id(camp: int) -> int: return -camp - 1000
 static func layout(seed_value: int) -> Array:
@@ -42,6 +46,8 @@ static func layout(seed_value: int) -> Array:
 				angle += .065; pos = Vector3(sin(angle),0,cos(angle)) * radius
 			result.append({"id":tier*100+i,"tier":tier,"type":kind,"pos":pos,"radius":18.0 if kind=="dragon" else 12.0,
 				"name":"%s %s" % [["Moss","Ash","Moon","Thorn","Frost","Sun","Rune","Star"][(i+tier)%8], TITLES[kind]]})
+	for site in result:
+		if site.id==Legion.KEEP:site.name="Briarwatch"
 	layouts[seed_value]=result
 	return result
 
@@ -55,6 +61,7 @@ func unlock(level: int) -> void:
 	if layout_seed != world.expedition.seed_value:
 		for site in sites.values(): site.node.queue_free()
 		sites.clear(); layout_seed=world.expedition.seed_value; revision=0; unlocked.clear()
+		legion.receive({});legion.alarm.clear()
 		world.scenery_keepouts=world.scenery_keepouts.filter(func(k):return not k.get("wilderness",false))
 	for spec in layout(layout_seed):
 		if spec.tier>level or sites.has(spec.id): continue
@@ -83,6 +90,10 @@ func _build_site(site: Dictionary) -> void:
 	var floor_node:=MeshInstance3D.new();floor_node.mesh=ground_mesh;root.add_child(floor_node)
 	var soil:Color=world.expedition.biome(site.spec.tier).color if site.spec.tier>=4 else (Color("#64704e") if site.spec.tier<=2 else Color("#7f8d95"))
 	var ground:=ShaderMaterial.new();ground.shader=preload("res://assets/shaders/site_ground.gdshader");ground.set_shader_parameter("soil_color",soil);ground.set_shader_parameter("radius",site.spec.radius);floor_node.material_override=ground
+	if site.spec.id==Legion.KEEP:
+		legion.art.build(site)
+		_visual(site)
+		return
 	var key:String={"cache":"wrecked_caravan","beasts":"beast_den","camp":"bandit_totem","shrine":"forgotten_shrine","ruins":"ruined_observatory","dragon":"dragon_nest"}[kind]
 	_prop(root,key,Vector3(0,0,3))
 	if kind=="beasts":
@@ -115,22 +126,26 @@ func state() -> Dictionary:
 	for id in sites:
 		var s:Dictionary=sites[id]
 		if s.seen or s.phase!="sleeping":list[id]={"phase":s.phase,"seen":s.seen,"crew":s.crew,"return_wave":s.get("return_wave",-1)}
-	return {"seed":layout_seed,"revision":revision,"sites":list,"unlocked":unlocked}
+	return {"seed":layout_seed,"revision":revision,"sites":list,"unlocked":unlocked,"legion":legion.state()}
 
 func receive(data:Dictionary) -> void:
 	if data.is_empty() or int(data.seed)!=layout_seed or int(data.revision)<revision:return
 	revision=data.revision;unlocked=PackedStringArray(data.get("unlocked",[]))
+	legion.receive(data.get("legion",{}))
 	for raw_id in data.sites:
 		var id:=int(raw_id)
 		if not sites.has(id):continue
 		sites[id].merge(data.sites[raw_id],true);_visual(sites[id])
+	legion.refresh()
 
 func _visual(site:Dictionary) -> void:
 	var text:="HEARTH %d / %s"%[site.spec.tier,site.spec.name]
 	if site.phase=="claimed":text="CLAIMED / "+site.spec.name+"\nReturns after two dawns, once the crew leaves"
 	elif site.phase=="cleared":text+="\nE / FREE CREW TREASURE"
 	elif site.phase=="active":text+="\nDEFEAT THE ENCOUNTER"
-	site.label.text=text
+	if site.spec.id==Legion.KEEP:
+		legion.refresh()
+	else:site.label.text=text
 	var lid:Node3D=site.chest.find_child("Lid*",true,false)
 	if lid:lid.rotation.x=-1.2 if site.phase=="claimed" else 0
 
@@ -149,7 +164,7 @@ func roster(spec:Dictionary,crew:int) -> Array[String]:
 			list.append("Razorback" if spec.tier==1 else "Stonebear")
 			for i in 1+int(crew/2):list.append("Direwolf")
 		"camp":
-			for i in 1+crew:list.append("Shieldguard" if i==0 and spec.tier>=3 else "Raider")
+			return legion.roster(spec.id,crew)
 		"shrine","ruins":
 			list.append("Hexer" if spec.tier>=3 else "Raider")
 			for i in crew:list.append("Stonebear" if i==0 and spec.tier>=4 else "Direwolf")
@@ -158,12 +173,20 @@ func roster(spec:Dictionary,crew:int) -> Array[String]:
 func activate(id:int) -> void:
 	if not world.multiplayer.is_server() or not sites.has(id):return
 	var site:Dictionary=sites[id]
-	if site.phase!="sleeping":return
+	if site.phase!="sleeping" or site.get("razed",false):return
 	var crew:=clampi(world.players.size(),1,GameData.MAX_PLAYERS);var list:=roster(site.spec,crew);var live:=0
+	if id==Legion.KEEP and legion.stormed and legion.rallied:
+		site.crew=crew
+		list.append_array(legion.reinforcements(site))
 	for enemy in world.enemies.values():
 		if is_wild(int(enemy.get("camp",-1))) and not enemy.get("fauna",false):live+=1
 	if live+list.size()>24:return
 	site.crew=crew;site.phase="cleared" if list.is_empty() else "active";site.away=0;revision+=1
+	if site.spec.type=="camp":
+		legion.alarm.erase(-1000-id)
+		legion.garrison(site,0,list)
+		_visual(site)
+		return
 	for i in list.size():
 		var kind:String=list[i];var tier:int=site.spec.tier
 		var hp:float=(720+(tier-3)*260 if kind in DRAGONS else (130+tier*25 if kind in ["Stonebear","Shieldguard"] else 65+tier*14))*FortBalance.wilderness_multiplier(crew)
@@ -175,19 +198,22 @@ func tick() -> void:
 	next_check=world.clock+.35
 	for id in sites:
 		var site:Dictionary=sites[id];var distance:=INF
-		if site.get("razed",false):continue
+		if site.get("razed",false) or (id==Legion.KEEP and legion.held):continue
 		for p in world.players.values():
 			if p.health>0:distance=minf(distance,FortGround.flat(p.position,site.spec.pos))
 		if site.phase in ["claimed","cleared"]:
 			if int(site.get("return_wave",-1))<0:site.return_wave=world.wave+2;revision+=1
-			if not world.is_night and world.wave>=int(site.return_wave) and distance>60:
+			if not world.is_night and world.wave>=int(site.return_wave) and distance>60 and not (id==Legion.KEEP and legion.stormed):
 				site.phase="sleeping";site.crew=0;site.away=0;site.return_wave=-1;revision+=1;_visual(site)
 		if distance<48 and not site.seen:
 			site.seen=true;revision+=1
-			world.broadcast("recv_notice",["DISCOVERED / %s. %s"%[site.spec.name,"Dragon territory — bring your crew!" if site.spec.type=="dragon" else "Explore and claim shared treasure."]])
+			if id==Legion.KEEP:world.broadcast("recv_notice",["BRIARWATCH   /   Free Mira in the west court. Defeat the patrol to draw Vargan out."])
+			else:world.broadcast("recv_notice",["DISCOVERED / %s. %s"%[site.spec.name,"Dragon territory — bring your crew!" if site.spec.type=="dragon" else "Explore and claim shared treasure."]])
 		if distance<28:activate(id)
 		if site.phase=="active":
-			if members(id).is_empty():site.phase="cleared";revision+=1;_visual(site)
+			if members(id).is_empty():
+				if id==Legion.KEEP and legion.challenge(site):continue
+				site.phase="cleared";revision+=1;_visual(site)
 			elif distance>80:
 				if site.away==0:site.away=world.clock
 				elif world.clock-site.away>30:
@@ -197,7 +223,7 @@ func tick() -> void:
 
 func nearest(pos:Vector3) -> int:
 	for id in sites:
-		if pos.distance_to(sites[id].chest.global_position)<3:return id
+		if not sites[id].get("razed",false) and pos.distance_to(sites[id].chest.global_position)<3:return id
 	return -1
 
 func interact(player_id:int) -> bool:
@@ -205,13 +231,17 @@ func interact(player_id:int) -> bool:
 	var p:FortPlayer=world.players[player_id];var id:=nearest(p.position)
 	if id<0 or p.health<=0:return false
 	var site:Dictionary=sites[id];activate(id)
-	if site.phase=="active" and members(id).is_empty():site.phase="cleared"
+	if site.phase=="active" and members(id).is_empty():
+		if id==Legion.KEEP and legion.challenge(site):return true
+		site.phase="cleared"
 	if site.phase!="cleared":
 		world.personal(player_id,"Treasure already claimed." if site.phase=="claimed" else "Defeat this site's guardians first.");return true
 	site.phase="claimed";site.seen=true;site.return_wave=world.wave+2;revision+=1
+	if id==Legion.KEEP and legion.stormed:legion.claim()
 	if id==101:world.expedition.find_casting()
 	var tier:int=site.spec.tier;var rare:bool=site.spec.type=="dragon"
 	var received:Dictionary={};var new_items:Array=[]
+	if id==Legion.KEEP and legion.held:new_items.append("Mira’s convoy   +3 iron each dawn")
 	if rare:
 		world.shared["scale"]=int(world.shared.get("scale",0))+3
 		new_items.append("3 dragon scales")
@@ -224,6 +254,7 @@ func interact(player_id:int) -> bool:
 		world.shared[resource]+=amount;received[resource]=amount
 		if resource=="crystal":world.credit_crystals(amount)
 	var weapon:=""
+	if id==Legion.KEEP and legion.held:weapon="Greatmaul"
 	if rare:weapon="Greatmaul" if tier<=4 else ("Runestaff" if tier<=6 else "Runeblade")
 	elif site.spec.type=="ruins" and tier>=2:weapon="Warpick" if tier<=3 else "Longrifle"
 	if not weapon.is_empty() and weapon not in unlocked:unlocked.append(weapon);new_items.append(weapon)
@@ -243,6 +274,14 @@ func grant_loot(p:FortPlayer) -> void:
 	if changed:world.broadcast("recv_loadout",[p.peer_id,owned,p.weapon,p.loadout_revision+1])
 
 func guidance(pos:Vector3) -> String:
+	var keep:=legion.keep()
+	if pos.length()<24. and not keep.is_empty() and not keep.get("razed",false) and keep.phase!="claimed":
+		var to:Vector3=keep.spec.pos-pos
+		return "◆ Briarwatch   %dm %s"%[int(to.length()),["N","NE","E","SE","S","SW","W","NW"][posmod(roundi(atan2(to.x,-to.z)/(PI/4)),8)]]
+	if not keep.is_empty() and keep.phase!="claimed" and not keep.get("razed",false) and pos.distance_to(keep.node.position)<32.:
+		if keep.phase=="cleared":return "Briarwatch · Claim the north chest"
+		if not legion.freed:return "Briarwatch · Rescue Mira to the west"
+		return "Briarwatch · "+("Defeat Vargan" if legion.stormed else "Break the patrol")
 	var closest:Dictionary={};var distance:=160.0
 	for site in sites.values():
 		var d:float=FortGround.flat(pos,site.spec.pos)
@@ -286,6 +325,12 @@ func simulate(e:Dictionary,delta:float) -> bool:
 			e.attack=1.5;world._set_health(target.peer_id,target.health-(12 if e.kind=="Direwolf" else 15));return true
 	# Patrol the site until alerted; never target the fort or chase homebound players.
 	var goal:Vector3=target.position if target else home+Vector3(sin(world.clock*.18+id)*7,0,cos(world.clock*.18+id)*7)
+	if target and e.kind=="Direwolf" and nearest_distance>3.2 and nearest_distance<13.:
+		if world.clock>float(e.get("pack_until",-6.))+3.4:e.pack_until=world.clock+1.26
+		if world.clock<e.pack_until:
+			var flank:=body.position.direction_to(goal).cross(Vector3.UP)
+			var arc:=goal+flank*(3.6 if int(body.get_meta("enemy_id"))%2 else -3.6)
+			if FortNavigation.clear(world,body.position,arc,.65):goal=arc
 	if dragon and target and nearest_distance<8:goal=body.position
 	var offset:=goal-body.position;offset.y=0
 	var direction:=world._steer_around_scenery(body,offset.normalized(),body.get_instance_id(),e) if offset.length()>1 else Vector3.ZERO

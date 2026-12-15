@@ -106,9 +106,18 @@ func run()->void:
 	if not is_host:
 		game._lobby_pressed()
 		if not await until(func():return is_instance_valid(game.world) and game.world.players.size()==2):return fail("guest world")
+		var world=game.world
+		world.local_player().set_physics_process(false)
 		var ack:=FileAccess.open(exchange+"/joined",FileAccess.WRITE)
 		ack.store_string(str(game.world.expedition.seed_value))
 		ack.close()
+		if not await until(func():return "Free Mira" in world.context_prompt(world.local_player())):return fail("guest rescue prompt")
+		world.player_interact(world.local_player())
+		if not await until(func():return world.encounters.legion.freed and "Raise" in world.context_prompt(world.local_player())):return fail("guest chest prompt")
+		world.player_interact(world.local_player())
+		if not await until(func():return world.encounters.legion.held and "Greatmaul" in world.local_player().owned_weapons):return fail("guest faction reward")
+		world.request_action("ready")
+		print("FORT RELAY BRIARWATCH PASS guest")
 		if not await until(func():return not is_instance_valid(game.world) and not game.returning_to_menu and not sdk.busy()):return fail("host departure")
 		if not "Buildcade" in game.status_label.text or not clear_of_ip():return fail("lost room guidance")
 		await finish("guest");return
@@ -118,6 +127,26 @@ func run()->void:
 	var original:int=game.world.expedition.seed_value
 	if str(original)!=FileAccess.get_file_as_string(exchange+"/joined"):return fail("world mismatch")
 	print("FORT SHARED WORLD ",original)
+	# Drive two guest interactions across the actual relay. The host stages
+	# combat here so this test depends only on delivery and save continuity.
+	var w=game.world
+	w.set_process(false)
+	w.local_player().set_physics_process(false)
+	w.set_hearth_level(2)
+	var legion=w.encounters.legion
+	var site=legion.keep()
+	w.encounters.activate(202)
+	w.broadcast("recv_full",[w.full_state()])
+	for id in w.players:w.broadcast("recv_teleport",[id,site.node.position+Vector3(-2.51,0,1.35)])
+	if not await until(func():return legion.freed):return fail("host rescue request")
+	for phase in 2:
+		for id in w.encounters.members(202):w._damage_enemy(id,9999.)
+		w.clock+=1.;w.encounters.next_check=0.;w.encounters.tick()
+	if not legion.stormed or site.phase!="cleared":return fail("host fortress clear")
+	w.ready_votes.clear()
+	w.broadcast("recv_full",[w.full_state()])
+	for id in w.players:w.broadcast("recv_teleport",[id,site.chest.global_position])
+	if not await until(func():return legion.held and w.ready_votes.size()==1):return fail("host claim request")
 	if not game.world.save_expedition("slot1"):return fail("host save")
 	var digest:=FileAccess.get_sha256(save.path("slot1"))
 	game._leave_game()
@@ -129,6 +158,9 @@ func run()->void:
 	game._lobby_pressed()
 	if game.world.expedition.seed_value!=original or FileAccess.get_sha256(save.path("slot1"))!=digest:
 		return fail("changed save or world")
+	if not game.world.encounters.legion.held or "Greatmaul" not in game.world.local_player().owned_weapons:
+		return fail("missing fortress on resume")
+	print("FORT RELAY BRIARWATCH PASS host restore")
 	var invite_button:Button=game.world.hud.menu.find_child("CopyRoomCode",true,false)
 	if not invite_button or not sdk.code in invite_button.text:return fail("late join code")
 	print("FORT RESTORE PASS ",original)

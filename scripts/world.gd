@@ -269,6 +269,7 @@ func broadcast(method:String,args:Array=[]) -> void:
 		receive(method,args)
 
 func receive(method:String,args:Array) -> void:
+	if method=="recv_briar":encounters.legion.art.warning.callv([self]+args);return
 	if method=="recv_kingdom":kingdom.receive(args[0]);return
 	if method=="recv_vault":vaults.receive(args[0]);return
 	if method=="recv_vault_step":vaults.dodge(args[0]);return
@@ -405,6 +406,9 @@ func full_state() -> Dictionary:
 	for id in enemies:
 		var e:Dictionary=enemies[id]
 		swarm.append([id,e.kind,e.node.position,e.max_hp,e.get("camp",-1),e.get("elite","")])
+		if e.has("briar_cast"):
+			if not state.has("briar_warnings"):state.briar_warnings=[]
+			state.briar_warnings.append([id,e.briar_cast,e.briar_point,e.briar_at-clock,e.briar_heading])
 		if e.has("vale_cast"):
 			if not state.has("vale_warnings"):state.vale_warnings=[]
 			state.vale_warnings.append([id,e.vale_cast,e.node.position,e.get("vale_finish",e.node.position),e.vale_at-clock])
@@ -428,6 +432,8 @@ func recv_full(state:Dictionary) -> void:
 	if not multiplayer.is_server():roads.receive(state.get("roads",{}))
 	if not multiplayer.is_server():home.receive(state.get("home",{}))
 	if not multiplayer.is_server():FortRaidcraft.Vale.sync_warnings(self,state.get("vale_warnings",[]))
+	if not multiplayer.is_server():
+		for args in state.get("briar_warnings",[]):receive("recv_briar",args)
 	if state.ended:recv_end(state.victory,director.summary)
 
 func recv_snapshot(state:Dictionary) -> void:
@@ -618,6 +624,7 @@ func _advance_phase()->void:
 		expedition.day_start()
 		roads.dawn()
 		kingdom.dawn()
+		encounters.legion.dawn()
 		for p in players.values():
 			if p.health>0:_set_health(p.peer_id,minf(p.max_health,p.health+(50 if kingdom.has(4) else 35)))
 		var report:=director.summary
@@ -889,6 +896,7 @@ func _interact(id:int,held:=false,gate_id:=-1,gate_revision:=-1)->void:
 		if vaults.deep.active() and not held:vaults.deep.interact(id)
 		return
 	if kingdom.interact(p) or kingdom.inside(id):return
+	if not held and encounters.legion.rescue(p):return
 	if p.position.distance_to(FortHearthGrowth.STOCKPILE)<3.2 and p.total_carried()>0:
 		_deposit(id)
 		return
@@ -1448,6 +1456,8 @@ func _spawn_enemy(requested_kind:="",requested_angle:=INF,elite:="")->bool:
 	pos.y+=FortGround.height(pos.x,pos.z)
 	var hp:float=(135+wave*10 if kind=="Brute" else (40+wave*5 if kind=="Ashwing" else 55+wave*6))*(1.0+(hearth_level-1)*0.05)
 	if kind=="Shieldguard":hp*=2.0
+	if kind=="Thornshield":hp*=2.35
+	if kind=="Thornseer":hp*=1.45
 	if kind=="Hexer":hp*=1.3
 	if kind=="Prowler":hp*=.8
 	if kind=="Briarhart":hp*=1.85
@@ -1523,6 +1533,9 @@ func recv_enemy(id:int,kind:String,pos:Vector3,hp:float,camp:=-1,elite:="")->voi
 	if kind=="Briarhart":capsule.radius=.45;capsule.height=1.9
 	if kind=="Gloamwing":capsule.radius=.4;capsule.height=1.25
 	if kind=="Chieftain":capsule.radius=.6;capsule.height=3.2
+	if kind=="Vargan":capsule.radius=.73;capsule.height=2.98
+	if kind=="Thornshield":capsule.radius=.52;capsule.height=1.94
+	if kind=="Briarhound":capsule.radius=.46;capsule.height=1.08
 	if kind=="Colossus":capsule.radius=.9;capsule.height=5.4
 	if kind in FortEncounters.CREATURES:capsule.radius=.6;capsule.height=1.6
 	if kind in FortEncounters.DRAGONS:capsule.radius=1.1;capsule.height=3.2
@@ -1533,6 +1546,7 @@ func recv_enemy(id:int,kind:String,pos:Vector3,hp:float,camp:=-1,elite:="")->voi
 	if kind=="Briarhart":col.position.y=.95
 	if kind=="Gloamwing":col.position.y=1.2
 	if kind=="Chieftain":col.position.y=1.6
+	if kind in FortEncounters.Legion.KINDS:col.position.y=capsule.height*.5
 	if kind=="Colossus":col.position.y=2.7
 	if kind in FortEncounters.DRAGONS:col.position.y=1.6
 	body.add_child(col)
@@ -1568,6 +1582,7 @@ func recv_enemy(id:int,kind:String,pos:Vector3,hp:float,camp:=-1,elite:="")->voi
 	if kind=="Chieftain":enemies[id].speed=2.0
 	# Nameplates never change; what the model is doing is tracked so it is only told on a change.
 	bar.text=(FortWildlife.title(enemies[id]) if enemies[id].get("fauna",false) else kind) if FortEncounters.is_wild(camp) else FortElites.title(enemies[id])
+	if kind in FortEncounters.Legion.KINDS:encounters.legion.dress(enemies[id])
 	var rig:=FortPlayer.find_animation(visual)
 	if rig:rig.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	enemies[id].merge({"big":kind in ["Colossus","Chieftain"] or kind in FortEncounters.DRAGONS,"rigged":rig!=null,"anim":rig,"stride":1 if rig else 0,"pose":-1,"pose_at":0.0})
@@ -1623,7 +1638,9 @@ func _simulate_enemies(delta:float)->void:
 			if impulse.length_squared()>.04:
 				body.move_and_collide(impulse*delta);e.impulse=impulse.move_toward(Vector3.ZERO,14*delta)
 			else:e.erase("impulse")
+		if e.kind=="Vargan" and e.has("briar_cast"):e.stun=0.
 		if e.stun>0:
+			if e.has("legion"):encounters.legion.interrupt(id,e)
 			if e.has("vale_cast"):FortRaidcraft.Vale.interrupt(self,int(id),e)
 			e.erase("swing_target")
 			e.moving=false
@@ -1633,6 +1650,9 @@ func _simulate_enemies(delta:float)->void:
 		if e.has("fauna"):
 			wildlife.simulate(e,delta);continue
 		var kind:String=e.kind
+		if e.has("legion"):
+			encounters.legion.simulate(id,e,delta)
+			continue
 		if kind=="Colossus" or kind=="Hexer":
 			if expedition.simulate(e,delta):continue
 		if FortEncounters.is_wild(e.camp):
@@ -1831,12 +1851,19 @@ func _damage_enemy(id:int,damage:float,knockback:=Vector3.ZERO,source:="player_d
 		if source in ["tower_damage","field_turret_damage"]:return
 		if clock<float(e.get("shell_until",0.0)):damage*=.3
 	if e.kind=="Shieldguard" and source in ["tower_damage","field_turret_damage"] and not piercing:damage*=.7
+	if e.has("legion"):
+		if not piercing and source!="buried" and encounters.legion.covered(e):
+			damage*=.55
+			if clock>=float(e.get("ward_fx",0.)):
+				e.ward_fx=clock+1.3
+				broadcast("recv_fx",[e.node.position+Vector3.UP,Color("ffdb8e"),"GUARDED","ability"])
+		if e.kind=="Thornseer" and knockback.length_squared()>=1.:encounters.legion.interrupt(id,e)
 	if e.has("vale_cast") and damage>0:
 		if (e.vale_cast=="song" and source=="player_damage") or knockback.length_squared()>=1.0:
 			FortRaidcraft.Vale.interrupt(self,id,e)
 	director.record(source,minf(e.hp,damage))
 	e.hp-=damage
-	var resistance:=.12 if e.kind=="Colossus" or e.kind in FortEncounters.DRAGONS else (.4 if e.kind in ["Brute","Chieftain","Shieldguard","Stonebear"] else 1.0)
+	var resistance:=.12 if e.kind in ["Colossus","Vargan"] or e.kind in FortEncounters.DRAGONS else (.4 if e.kind in ["Brute","Chieftain","Shieldguard","Stonebear","Thornshield"] else 1.0)
 	e.impulse=(e.get("impulse",Vector3.ZERO)+knockback*5.0*resistance).limit_length(22)
 	broadcast("recv_enemy_hit",[id,e.hp,damage])
 	if e.get("fauna",false) and source!="buried":
@@ -1844,6 +1871,7 @@ func _damage_enemy(id:int,damage:float,knockback:=Vector3.ZERO,source:="player_d
 		if e.hp<=0:wildlife.drop(e)
 	if e.hp<=0:
 		var boss:bool=e.kind=="Colossus"
+		if e.has("legion"):encounters.legion.fallen(id,e)
 		if source!="buried":
 			FortStats.award_kill(self,e)
 			if not e.get("fauna",false):roads.credit("guard",1)
@@ -1873,6 +1901,7 @@ func recv_enemy_hit(id:int,hp:float,amount:float)->void:
 
 func recv_enemy_dead(id:int)->void:
 	if not enemies.has(id):return
+	if enemies[id].has("legion"):encounters.legion.art.cancel(id)
 	var body:Node3D=enemies[id].node
 	crowd.release(enemies[id],clock)
 	var anim:AnimationPlayer=enemies[id].anim
@@ -2121,10 +2150,13 @@ func opening_hint()->String:
 	return "Prepare "+heading+"  ·  Press B to build a watchtower"
 
 func objective_text()->String:
+	var p:=local_player()
+	if p and not local_build_mode and (is_night or phase_time>45.):
+		var campaign:=encounters.legion.objective(p)
+		if not campaign.is_empty():return campaign
 	for e in enemies.values():
 		if e.kind=="Colossus":return "COLOSSUS / %d%% HEALTH\nDodge the slam. It does not retreat at dawn."%ceili(e.hp/e.max_hp*100)
 	if is_night:return director.status()+"    ·    %d raiders"%director.count()
-	var p:=local_player()
 	if p and p.position.length()>24:
 		var seconds:=ceili(p.position.length()/GameData.class_data(p.class_id).speed)
 		if phase_time<seconds+18:return "Dusk is close  ·  Head home now  ·  About %ds on foot"%seconds
@@ -2172,6 +2204,8 @@ func context_prompt(p:FortPlayer)->String:
 	if p.mounted_ballista>=0:return "HOLD CLICK fire ballista   /   E dismount"
 	for ally in players.values():
 		if ally.health<=0 and p.position.distance_to(ally.position)<2.7:return "HOLD E   Revive "+ally.display_name
+	var briar:=encounters.legion.prompt(p)
+	if not briar.is_empty():return briar
 	if p.position.distance_to(FortHearthGrowth.STOCKPILE)<3.2 and p.total_carried()>0:return "E   Deposit pack into SHARED stockpile"
 	if p.position.distance_to(FortHearthGrowth.workshop(self))<3.2:return "E   Workshop and weapons     /     I   Forge equipment"
 	if castle.prompt(p)!="":return castle.prompt(p)
@@ -2197,6 +2231,10 @@ func context_prompt(p:FortPlayer)->String:
 		return requirement if not requirement.is_empty() else "HOLD E   %s / %s   ·   %d remaining"%[FortForestry.title(r),r.kind,r.amount]
 	if _nearest_defense(p.position,"Ballista",3.0)>=0:return "E   Mount ballista   /   Hold R repair"
 	if p.position.length()<9.5 and fort_health<fort_max_health:return FortGlyphs.t("HOLD R   Repair hearth   1{wood}")
+	var post:=encounters.legion.keep()
+	if not post.is_empty() and post.phase=="active" and p.position.distance_to(post.node.position)<20.:
+		if encounters.legion.stormed:return "Ring   ·   Close in       /       Disc   ·   Fall back       /       Cross   ·   Sidestep"
+		return "Break the Thornshield to scatter the patrol"
 	if wave==0 and not is_night and not local_build_mode:return "Hold E to gather  ·  K castle plans  ·  Enter when ready"
 	return ""
 
