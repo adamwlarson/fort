@@ -5,6 +5,7 @@ var exchange:String
 var save
 var is_host:bool
 var sdk
+var invited:=OS.get_environment("FORT_TEST_INVITED")=="1"
 
 func _initialize()->void:
 	run.call_deferred()
@@ -40,6 +41,39 @@ func clear_of_ip()->bool:
 		if part in page:return false
 	return not is_instance_valid(game.address_edit) and not is_instance_valid(game.internet_toggle)
 
+func check_invites(container:Control,expected:String)->bool:
+	var opener:=container.find_child("InviteFriends",true,false) as Button
+	if not opener or not opener.is_visible_in_tree():return false
+	opener.pressed.emit()
+	var panel=game.invites
+	if not await until(func():return panel.visible and not panel.loading,8.):return false
+	await process_frame
+	if not root.get_visible_rect().encloses(panel.panel.get_global_rect()):return false
+	if expected=="empty":
+		if not panel.actions.is_empty() or not "No friends" in panel.message.text:return false
+	else:
+		if panel.actions.size()!=1 or not "GuestTester" in visible_text(panel.rows):return false
+		var action:Button=panel.actions.values()[0]
+		if action.text!=expected:return false
+		if expected=="Invite":
+			if container==game.lobby:
+				action.pressed.emit()
+				if not await until(func():return not action.disabled and "friends in Buildcade" in panel.message.text,5.):return false
+				print("FORT INVITE PASS rejection and retry")
+			action.pressed.emit()
+			if not action.disabled:return false
+			if not await until(func():return action.text=="Invited",8.):return false
+			if not action.disabled or not "Invite sent" in panel.message.text:return false
+			print("FORT INVITE PASS ", "lobby" if container==game.lobby else "expedition")
+		elif not action.disabled:return false
+	var escape:=InputEventKey.new()
+	escape.keycode=KEY_ESCAPE
+	escape.pressed=true
+	Input.parse_input_event(escape)
+	await process_frame
+	await process_frame
+	return not panel.visible and container.is_visible_in_tree()
+
 func run()->void:
 	var dir:=OS.get_environment("BUILDCADE_TEST_SAVES")
 	if dir.is_empty():return fail("isolated save folder required")
@@ -66,7 +100,8 @@ func run()->void:
 	if exchange.is_empty():return fail("code exchange directory required")
 	is_host=OS.get_environment("FORT_ROOM_TEST_PLAYER")=="host"
 	if not await until(func():return not sdk.player.is_empty()):return fail("identity")
-	if not sdk.role.is_empty() or not game.room_code.visible:return fail("unexpected preselected room")
+	if not invited or is_host:
+		if not sdk.role.is_empty() or not game.room_code.visible:return fail("unexpected preselected room")
 	if is_host:
 		# Cancel before the create response. Its late success must not open a lobby.
 		game.connection_buttons.get_child(0).pressed.emit()
@@ -77,9 +112,18 @@ func run()->void:
 		if not await until(func():return game.lobby_active):return fail("host: "+game.status_label.text)
 		if sdk.code.length()!=10 or not sdk.code in visible_text(game.lobby) or not "COPY CODE" in visible_text(game.lobby):
 			return fail("room code and copy button")
-		var code:=FileAccess.open(exchange+"/invite",FileAccess.WRITE)
-		code.store_string(sdk.code)
-		code.close()
+		if invited:
+			if not await until(func():return FileAccess.file_exists(exchange+"/mutual")):return fail("mutual friends")
+			if not await check_invites(game.lobby,"Invite"):return fail("lobby invite")
+		else:
+			if not await check_invites(game.lobby,"empty"):return fail("empty friend list")
+			var code:=FileAccess.open(exchange+"/invite",FileAccess.WRITE)
+			code.store_string(sdk.code)
+			code.close()
+	elif invited:
+		if not await until(func():return game.lobby_active and sdk.role=="guest"):return fail("preset room")
+		if game.lobby.find_child("InviteFriends",true,false):return fail("guest invitation controls")
+		print("FORT INVITE PASS guest launched straight into the private lobby")
 	else:
 		var join_button:Button=game.connection_buttons.get_child(1)
 		if join_button.text!="PASTE & JOIN":return fail("missing paste shortcut")
@@ -130,6 +174,10 @@ func run()->void:
 	var original:int=game.world.expedition.seed_value
 	if str(original)!=FileAccess.get_file_as_string(exchange+"/joined"):return fail("world mismatch")
 	print("FORT SHARED WORLD ",original)
+	if invited:
+		game.world.toggle_pause()
+		if not await check_invites(game.world.hud.menu,"In room"):return fail("friend already in room")
+		game.world.toggle_pause()
 	# Drive two guest interactions across the actual relay. The host stages
 	# combat here so this test depends only on delivery and save continuity.
 	var w=game.world
@@ -167,6 +215,10 @@ func run()->void:
 	print("FORT RELAY BRIARWATCH PASS host restore")
 	var invite_button:Button=game.world.hud.menu.find_child("CopyRoomCode",true,false)
 	if not invite_button or not sdk.code in invite_button.text:return fail("late join code")
+	if invited:
+		game.world.toggle_pause()
+		if not await check_invites(game.world.hud.menu,"Invite"):return fail("in-game invite")
+		game.world.toggle_pause()
 	print("FORT RESTORE PASS ",original)
 	# Lose the relay while the host still has unsaved state.
 	await sdk._post("leave")
@@ -174,6 +226,7 @@ func run()->void:
 	if not await until(func():return sdk.role.is_empty() and not sdk.busy()):return fail("relay loss")
 	if not is_instance_valid(game.world) or invite_button.visible or not game.world.save_expedition("slot2"):
 		return fail("cannot save after disconnect")
+	if game.world.hud.menu.find_child("InviteFriends",true,false).visible:return fail("invite after disconnect")
 	print("FORT DISCONNECT SAVE PASS")
 	game._leave_game()
 	if not await until(func():return not game.returning_to_menu and not sdk.busy()):return fail("close")

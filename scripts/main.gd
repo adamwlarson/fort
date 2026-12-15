@@ -4,6 +4,8 @@ const WorldScript = preload("res://scripts/world.gd")
 const InternetScript = preload("res://scripts/fort_internet.gd")
 const BUILD_VERSION := GameData.VERSION
 const RelayScript = preload("res://scripts/fort_buildcade.gd")
+const InvitePanel = preload("res://scripts/fort_invites.gd")
+var invites:InvitePanel
 @onready var relay:RelayScript = get_node("/root/Buildcade")
 var menu:Control
 var status_label:Label
@@ -561,6 +563,7 @@ func _open_room(action:String,invite:="")->void:
 	else:_start_client(relay.LOOPBACK)
 
 func _relay_lost()->void:
+	if is_instance_valid(invites):invites.queue_free()
 	if is_instance_valid(world) and multiplayer.is_server():
 		# Keep the host's expedition alive so it can be saved normally.
 		relay.leave()
@@ -590,6 +593,9 @@ func _start_host()->void:
 	player_info = {1:{"name":_safe_name(), "class":selected_class, "ready":true}}
 	lobby_active = true
 	transport_connected = false
+	if relay.edition:
+		invites=InvitePanel.new()
+		add_child(invites)
 	_show_lobby()
 	if relay.edition:return
 	if internet_toggle.button_pressed: internet.start(session_port)
@@ -683,7 +689,7 @@ func _show_lobby() -> void:
 	var address := Label.new()
 	address.add_theme_font_size_override("font_size",15)
 	if relay.edition:
-		address.text="Buildcade relay  ·  Share the code below or invite friends in the launcher." if multiplayer.is_server() else "Connected through Buildcade  ·  Ready up when you’re set."
+		address.text="Buildcade room  ·  Invite a friend or share the code below." if multiplayer.is_server() else "Connected through Buildcade  ·  Ready up when you’re set."
 	elif multiplayer.is_server():
 		address.text = "UDP %d   ·   Share your local address with players on the same network. For internet play, use the public address." % session_port
 		if lan_endpoints().is_empty():address.text += "\nNo LAN IPv4 address found. Check your network connection."
@@ -703,6 +709,7 @@ func _show_lobby() -> void:
 			DisplayServer.clipboard_set(relay.code)
 			copy_code.text="COPIED")
 		invite_row.add_child(copy_code)
+		invites.add_button(invite_row)
 	elif not relay.edition and multiplayer.is_server() and not lan_endpoints().is_empty():
 		var address_row := HBoxContainer.new();stack.add_child(address_row)
 		var picker := OptionButton.new();picker.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -1086,6 +1093,7 @@ func _leave_game(reason:="Returned to title.") -> void:
 	pings.clear();probes.clear();probe_at=0
 	snapshots=FortSnapshots.new();snapshot_sequence=0
 	waiting.clear()
+	if is_instance_valid(invites):invites.queue_free()
 	if is_instance_valid(entry):entry.queue_free();entry=null
 	if is_instance_valid(staging):staging.queue_free();staging=null
 	if relay.edition:relay.leave()

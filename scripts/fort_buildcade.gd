@@ -2,6 +2,7 @@ extends Node
 ## Buildcade's native API owns room membership and the WebSocket tunnel.
 ## Fort's ENet transport only talks to the local end of that tunnel.
 signal room_lost
+signal room_members_changed
 
 const OFFLINE := "For co-op, sign in to Buildcade and relaunch Fort from your library. Solo and local saves are available."
 const LOST := "Buildcade room disconnected. Keep the launcher open and rejoin using a fresh code."
@@ -18,6 +19,8 @@ var role := ""
 var port := 0
 var code := ""
 var _room_id := ""
+var members: Dictionary = {}
+var room_capacity := 0
 var _checking := false
 var _check_at := 0
 var _misses := 0
@@ -109,8 +112,54 @@ func open_room(action: String, invite := "") -> String:
 	port = local_port
 	code = room.get("code","")
 	_room_id = room.id
+	_update_members(room)
 	_check_at = Time.get_ticks_msec()+12000
 	_misses = 0
+	return ""
+
+func _update_members(room: Dictionary) -> void:
+	if role!="host" or room.get("id")!=_room_id:return
+	var ids := {}
+	for member in room.get("players",[]):
+		ids[int(member.id)] = true
+	var capacity := int(room.get("capacity",GameData.MAX_PLAYERS))
+	if members!=ids or room_capacity!=capacity:
+		members = ids
+		room_capacity = capacity
+		room_members_changed.emit()
+
+func friends() -> Dictionary:
+	if role!="host":return {"error":LOST}
+	var id := _room_id
+	var result := await _post("friends")
+	if id!=_room_id:return {"error":LOST}
+	if result.has("error") or not result.get("friends") is Array:
+		return {"error":"Can’t load friends. Check Buildcade, then refresh or share the code."}
+	# Names in the Fort roster are editable. Use Buildcade account IDs to
+	# distinguish a friend who has joined from one with a pending invitation.
+	var current := await _post("rooms")
+	var room:Variant = current.get("room")
+	if id!=_room_id or not room is Dictionary or room.get("id")!=id:
+		return {"error":"Can’t check this room. Keep Buildcade open and refresh."}
+	_update_members(room)
+	return result
+
+func invite_friend(player_id: int) -> String:
+	if role!="host" or player_id<=0:return LOST
+	if members.has(player_id):return "This friend is already in the room."
+	if members.size()>=room_capacity:return "This room is full."
+	var id := _room_id
+	var result := await _post("invite",{"player":player_id,"roomId":id})
+	if id!=_room_id:return LOST
+	var room:Variant = result.get("room")
+	if result.has("error") or not room is Dictionary or room.get("id")!=id:
+		var reason := str(result.get("error","")).to_lower()
+		if "already in" in reason:return "This friend is already in the room."
+		if "full" in reason:return "This room is full."
+		if "limit" in reason:return "Invite limit reached. Share the room code instead."
+		if "follow" in reason or "friend" in reason:return "Add each other as friends in Buildcade first."
+		return "Invite not confirmed. Refresh the list or share the room code."
+	_update_members(room)
 	return ""
 
 func leave() -> void:
@@ -121,6 +170,8 @@ func leave() -> void:
 		port = 0
 		code = ""
 		_room_id = ""
+		members.clear()
+		room_capacity = 0
 		_release()
 
 func _release() -> void:
@@ -142,6 +193,7 @@ func _process(_delta: float) -> void:
 	_misses = 0
 	var room: Variant = status.get("room")
 	if not room is Dictionary or room.get("id")!=id:room_lost.emit()
+	else:_update_members(room)
 
 func unlock(achievement: String) -> Dictionary:
 	return await _post("unlock",{"name":achievement})

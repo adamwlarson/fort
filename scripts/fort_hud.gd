@@ -187,6 +187,7 @@ func _ready() -> void:
 	fps_toggle=CheckButton.new();fps_toggle.text="FPS and ping   ·   F3";fps_toggle.tooltip_text="Local frame rate and round-trip time to the host. Hosts see the highest crew ping.";settings.add_child(fps_toggle)
 	var relay:=get_node("/root/Buildcade")
 	if relay.role=="host":
+		world.get_parent().invites.add_button(stack)
 		var invite:=Button.new()
 		invite.name="CopyRoomCode"
 		invite.text="Copy room code   ·   "+relay.code
