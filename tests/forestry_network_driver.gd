@@ -20,6 +20,7 @@ func run()->void:
 		main._host();main._start_match();var w:FortWorld=main.world;w.expedition.configure(909);w.set_hearth_level(8)
 		var id:=amber_id(w);var r:Dictionary=w.resource_nodes[id]
 		w.broadcast("recv_resource",[id+1,0,false]);w.resource_nodes[id+1].respawn=100
+		w.broadcast("recv_resource",[id+2,0,false]);w.resource_nodes[id+2].respawn=100 # A late swing would reach this one.
 		verify(await until(func():return w.players.size()==4 and main.ready_peers.size()==3),"four peers join seeded harvestable forests")
 		for peer in w.players:
 			if peer==1:continue
