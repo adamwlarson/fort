@@ -22,6 +22,9 @@ const CHOICES:={
 	"ground":[["Simple",0],["Detailed",1]],
 	"aa":[["Off",0],["2x",1],["4x",2],["8x",3]],
 }
+## How far flowers, ferns and pebbles reach there for each meadow setting. Measured on an A18 Pro:
+## 44 instead of 64 on Medium is worth 3 ms a frame, and only the farthest flowers go.
+const MAC_PLANTS:=[32.0,44.0,88.0,116.0]
 const LIMITS:=[["30",30],["60",60],["120",120],["None",0]]
 ## Shadow distance, cascades and map size for each shadow setting. With two cascades the second one
 ## starts further out and stands off surfaces more, or a low sun draws teeth along steps and paving.
@@ -179,4 +182,9 @@ static func trim(node:Node)->void:
 	if batch.has_meta("blades"):
 		batch.multimesh.visible_instance_count=-1 if spec.share>=1.0 else roundi(batch.multimesh.instance_count*float(spec.share))
 		batch.visibility_range_end=float(spec.reach)+23.0
-	else:batch.visibility_range_end=minf(float(batch.get_meta("reach",88.0))*maxf(1.0,float(spec.plants)/88.0),float(spec.plants)+16.0)
+	else:batch.visibility_range_end=plant_range(float(batch.get_meta("reach",88.0)))
+
+static func plant_range(full:float)->float:
+	var step:=level("grass")
+	var plants:float=MAC_PLANTS[step] if system=="macOS" else GRASS[step].plants
+	return minf(full*maxf(1.0,plants/88.0),plants+16.0)

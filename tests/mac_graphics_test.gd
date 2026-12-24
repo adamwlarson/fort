@@ -21,11 +21,17 @@ func run()->void:
 	for card in ["Apple M1 Pro","Apple M3 Max","Apple M2 Ultra","AMD Radeon Pro 5500M OpenGL Engine"]:check(FortGraphics.suggested(card)=="High",card+" starts on High")
 	check(FortGraphics.suggested("Intel(R) Iris(TM) Plus Graphics OpenGL Engine")=="Low","Intel graphics in an older Mac start on Low")
 
+	FortGraphics.load_preferences() # The first lookup would otherwise replace a chosen preset.
 	FortGraphics.system="Windows"
 	for title in FortGraphics.PRESETS:check(FortGraphics.recipe(title)==FortGraphics.TABLE[title],"Windows / "+title+" is unchanged")
+	var ranges:={}
+	for title in FortGraphics.PRESETS:FortGraphics.choose(title);ranges[title]=roundi(FortGraphics.plant_range(88.))
+	check(ranges=={"Low":60,"Medium":80,"High":88,"Ultra":116},"Windows plants keep their distances")
 	FortGraphics.system="macOS"
 	for title in FortGraphics.PRESETS:
 		FortGraphics.choose(title)
+		var plants:=roundi(FortGraphics.plant_range(88.))
+		check(plants<ranges[title] if title in ["Low","Medium"] else plants==ranges[title],"macOS / "+title+" plants reach %d m"%plants)
 		var kept:=FortGraphics.values.duplicate();kept.erase("scale")
 		var table:Dictionary=FortGraphics.TABLE[title].duplicate();table.erase("scale")
 		check(kept==table,"macOS / "+title+" only differs in resolution")
@@ -68,7 +74,7 @@ func run()->void:
 		var sun:=w.sun
 		check(is_equal_approx(root.scaling_3d_scale,FortGraphics.scale_for(Vector2(root.size),900.)),"Medium caps this window")
 		var size:=root.size
-		root.size=Vector2i(1920,1080);await create_timer(.4).timeout
+		root.size=Vector2i(1920,1080) if size!=Vector2i(1920,1080) else Vector2i(1840,1035);await create_timer(.4).timeout
 		check(root.size!=size and absf(root.size.x*root.size.y*pow(root.scaling_3d_scale,2)-1600.*900.)<4.,"a larger window is refitted (%s at %.3f)"%[root.size,root.scaling_3d_scale])
 		root.size=size;await create_timer(.4).timeout
 		check(is_equal_approx(root.scaling_3d_scale,FortGraphics.scale_for(Vector2(root.size),900.)),"and back")
