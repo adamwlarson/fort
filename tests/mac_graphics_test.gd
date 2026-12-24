@@ -25,6 +25,12 @@ func run()->void:
 	check(link.install_folder("/Users/a/6/files/Fort.app/Contents/MacOS/Fort")=="/Users/a/6/files","a Mac looks for its Buildcade manifest beside Fort.app")
 	check(link.install_folder("C:/Games/6/files/Fort.exe")=="C:/Games/6/files","Windows looks beside Fort.exe")
 
+	check(FortGraphics.opening_size(1.,Vector2i(1920,1055))==Vector2i(1280,720),"an ordinary screen opens the usual window")
+	var retina:=FortGraphics.opening_size(2.,Vector2i(2408,1430))
+	check(retina.x>2200 and retina.x<=2408 and retina.y<=1430 and absf(retina.x/float(retina.y)-16./9.)<.01,"a Retina screen opens a full-size window that still fits (%s)"%retina)
+	check(FortGraphics.opening_size(2.,Vector2i(5120,2700))==Vector2i(2560,1440),"a larger one leaves room around it")
+	check(FortGraphics.opening_size(2.,Vector2i.ZERO)==Vector2i(2560,1440),"a screen that reports nothing is safe")
+
 	FortGraphics.load_preferences() # The first lookup would otherwise replace a chosen preset.
 	FortGraphics.system="Windows"
 	for title in FortGraphics.PRESETS:check(FortGraphics.recipe(title)==FortGraphics.TABLE[title],"Windows / "+title+" is unchanged")

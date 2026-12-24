@@ -44,6 +44,7 @@ static var limit:=0
 static var system:=OS.get_name()
 static var limited:=false
 static var loaded:=false
+static var opened:=false
 
 ## Shared memory and few cores: anything named here starts on Low. The OpenGL driver does not say
 ## whether a card is integrated, so its name has to.
@@ -123,9 +124,22 @@ static func apply_window()->void:
 	if DisplayServer.get_name()=="headless" or "--fort-test" in OS.get_cmdline_user_args():return
 	var mode:=DisplayServer.window_get_mode()
 	var full:=mode in [DisplayServer.WINDOW_MODE_FULLSCREEN,DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+	if system=="macOS" and not opened and not full:
+		var area:=DisplayServer.screen_get_usable_rect()
+		var window:=(Engine.get_main_loop() as SceneTree).root
+		window.size=opening_size(DisplayServer.screen_get_scale(),area.size)
+		window.position=area.position+(area.size-window.size)/2
+	opened=true
 	if full!=fullscreen:DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 	apply_limit()
+
+## Windows are measured in pixels, so on a Retina screen the usual 1280 by 720 would open at half
+## its size. The 3D view keeps its own pixel limit, so the larger window costs little.
+static func opening_size(density:float,area:Vector2i)->Vector2i:
+	var size:=Vector2(1280,720)*maxf(1.0,density)
+	if area.x>0 and area.y>0:size*=minf(1.0,minf(area.x*.94/size.x,area.y*.92/size.y))
+	return Vector2i(size)
 
 ## Only a limit chosen in the game replaces one given on the command line.
 static func apply_limit()->void:

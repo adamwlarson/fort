@@ -4,9 +4,10 @@ Fort 55 brings Fort to Macs and fixes a camera problem that affected everyone. E
 
 ## Fort on a Mac
 
-- Runs on Apple silicon and on Intel Macs, with macOS 11 or later.
+- Made for Apple silicon, with macOS 11 or later. Intel Macs are included but haven't been tested.
 - **Install it with the Buildcade app.** Fort isn't notarized by Apple. If you download the ZIP from the website, macOS blocks it the first time. Open **System Settings → Privacy & Security** and choose **Open Anyway**.
 - Fort chooses a starting quality for your chip: Medium on a plain M or A chip, High on Pro, Max and Ultra, and Low on older Intel graphics.
+- The game window opens at a proper size on Retina screens.
 - Low and Medium draw the 3D view at a size your Mac can keep up with. Text and menus stay sharp.
 - On a MacBook keyboard, hold **fn** for **F3**. **Page Up** and **Page Down** are **fn+↑** and **fn+↓**.
 
