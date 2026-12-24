@@ -27,7 +27,7 @@ func run()->void:
 
 	w.recv_teleport(1,FortGround.on(Vector3(20,0,24),.4));p.look_yaw=PI*.2;p.look_pitch=-.235;await settle()
 	check(p.camera_lift<.001 and over()>2.,"the usual view is untouched (%.2f m up)"%over())
-	for pitch in [.1,.35,.7]:
+	for pitch in [.1,.35,.7,.75]:
 		p.look_pitch=pitch;await settle()
 		var head:=p.global_position+Vector3.UP*1.35
 		var frame:=(p.camera.get_camera_transform().affine_inverse()*head)
@@ -60,6 +60,30 @@ func run()->void:
 	p.look_pitch=-.12;w.recv_teleport(1,FortGround.on(Vector3(57.6,0,38.3),.2));p.look_yaw=atan2(66.,44.);await settle()
 	aim=w.pieces.aim();off=(Vector3(aim[0])-lens()).cross(-p.camera.global_basis.z).length()
 	check(p.camera_lift>.3 and aim[1]==-1 and off<.02,"and still points through the middle of the screen (%.3f m off)"%off)
+
+	# A beam, wall or roof between the arm's end and the raised lens keeps the lens on this side of it.
+	w.recv_teleport(1,FortGround.on(Vector3(20,0,24),.4));p.look_yaw=PI*.2;p.look_pitch=.35;await settle()
+	var free_lift:=p.camera_lift;var low:=p.camera.global_position
+	check(free_lift>.5,"in the open it rises %.2f m"%free_lift)
+	var beam:=StaticBody3D.new();var shape:=CollisionShape3D.new();shape.shape=BoxShape3D.new();(shape.shape as BoxShape3D).size=Vector3(3.,.1,.5)
+	beam.add_child(shape);w.add_child(beam);beam.global_transform=Transform3D(p.camera.global_basis,low+p.camera.global_basis.y*.55+p.camera.global_basis.z*.1)
+	await settle()
+	check(p.camera.global_position.distance_to(low)<.05,"the beam is clear of the arm itself")
+	check(p.camera_lift>.1 and p.camera_lift<.3,"under a beam it stops %.2f m up"%p.camera_lift)
+	beam.queue_free();await settle();check(absf(p.camera_lift-free_lift)<.02,"and rises again once the beam is gone")
+
+	# Sinking towards a cellar, the lift fades out instead of switching off.
+	var steepest:=0.;var before:=-1.
+	p.set_physics_process(false);arm.set_physics_process_internal(false)
+	for i in 60:
+		var ground:=FortGround.height(p.camera.global_position.x,p.camera.global_position.z)
+		p.camera.global_position.y=ground+.2-i*.03
+		var had:=p.camera_lift
+		for n in 40:p.camera_lift=lerpf(p.camera_lift,p.wanted_lift(arm),.3)
+		if before>=0.:steepest=maxf(steepest,absf(p.camera_lift-had))
+		before=had
+	check(p.camera_lift<.01 and steepest<.12,"going below the land it fades out (%.3f m a step at most)"%steepest)
+	arm.set_physics_process_internal(true);p.set_physics_process(true);await settle()
 
 	# Somewhere far below or above the land, the land's height means nothing.
 	var kept:=p.position

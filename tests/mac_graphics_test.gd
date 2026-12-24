@@ -48,6 +48,10 @@ func run()->void:
 	check(FortGraphics.scale_for(Vector2(1280,720),900.)==1.,"a small window is never scaled up")
 	check(FortGraphics.scale_for(Vector2(3840,2160),.67)==.67,"a share of the window stays a share")
 	check(FortGraphics.scale_for(Vector2.ZERO,900.)==1.,"a window with no size yet is safe")
+	FortGraphics.choose("Low")
+	for size in [Vector2(1280,720),Vector2(1440,900)]:check(is_equal_approx(FortGraphics.view_scale(size),.67),"Low is never heavier than its usual share on a small Mac (%s)"%size)
+	check(absf(pixels(Vector2(2560,1600),720.)-pixels(Vector2(2560,1600),FortGraphics.view_scale(Vector2(2560,1600))))<2.,"and still 720p on a Retina one")
+	FortGraphics.choose("Medium");check(FortGraphics.view_scale(Vector2(1280,720))==1.,"Medium draws a small window in full")
 
 	var before:=Engine.max_fps
 	Engine.max_fps=90;FortGraphics.limit=0;FortGraphics.apply_limit()

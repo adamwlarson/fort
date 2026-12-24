@@ -391,6 +391,14 @@ func _process(_delta:float)->void:
 	motion.sample(Time.get_ticks_msec())
 	_draw_remote()
 
+## Looking up, or walking downhill, the arm meets the ground and leaves the lens at ankle height in
+## the grass. This is how far to raise it without turning it: less when it is close, so the dwarf
+## stays in frame, and nothing in rooms below the land.
+func wanted_lift(arm:SpringArm3D)->float:
+	var eye:=camera.global_position
+	var short:=FortGround.height(eye.x,eye.z)+CAMERA_CLEARANCE-eye.y
+	return clampf(short,0.,arm.get_hit_length()*.23)*(1.-smoothstep(CAMERA_CLEARANCE+.4,CAMERA_CLEARANCE+1.,short))/cos(look_pitch)
+
 func _physics_process(delta: float) -> void:
 	attack_cooldown = maxf(0, attack_cooldown - delta)
 	attack_buffer=maxf(0,attack_buffer-delta)
@@ -428,12 +436,18 @@ func _physics_process(delta: float) -> void:
 	# The arm places the camera, so a jolt moves the frame: a small slide that never turns the aim.
 	var sway:=pow(trauma,1.5)*.2
 	camera.h_offset=shoulder+sin(world.clock*71.)*sway
-	# Looking up, or walking downhill, the arm meets the ground and leaves the lens at ankle height
-	# in the grass. Raise it without turning it, less when it is close, so the dwarf stays in frame.
-	# Rooms below the land are left alone.
-	var short:=FortGround.height(camera.global_position.x,camera.global_position.z)+CAMERA_CLEARANCE-camera.global_position.y
-	camera_lift=lerpf(camera_lift,clampf(short,0.,arm.get_hit_length()*.23) if short<CAMERA_CLEARANCE+1. else 0.,1.-exp(-12.*delta))
-	camera.v_offset=camera_lift/cos(look_pitch)+cos(world.clock*53.)*sway*.8
+	# Slide the lens up out of the grass, stopping short of a wall or roof in the way.
+	var eye:=camera.global_position
+	var wanted:=wanted_lift(arm)
+	if wanted>.01 or camera_lift>.01:
+		var above:=camera.global_basis.y
+		var ray:=PhysicsRayQueryParameters3D.create(eye,eye+above*(maxf(wanted,camera_lift)+arm.margin),arm.collision_mask,[get_rid()])
+		ray.hit_back_faces=false # The lens can sit a hair under the land it is rising from.
+		var roof:=get_world_3d().direct_space_state.intersect_ray(ray)
+		var free:=INF if roof.is_empty() else maxf(0.,eye.distance_to(roof.position)-arm.margin)
+		camera_lift=minf(lerpf(camera_lift,wanted,1.-exp(-12.*delta)),free)
+	else:camera_lift=0.
+	camera.v_offset=camera_lift+cos(world.clock*53.)*sway*.8
 	if world.kingdom.underway(peer_id) or (world.vaults.local() and world.vaults.s.phase=="rail"):
 		velocity=Vector3.ZERO
 		return

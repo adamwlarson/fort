@@ -13,6 +13,7 @@ static func height(pos:Vector3)->float:
 	return FortGround.height(pos.x,pos.z)
 
 # ---------------------------------------------------------------- sky and light
+const SUN_HAZE:=0.07
 static func build_sky(world:FortWorld)->void:
 	sky=ShaderMaterial.new();sky.shader=preload("res://assets/shaders/vista_sky.gdshader")
 	var holder:=Sky.new();holder.sky_material=sky
@@ -25,7 +26,7 @@ static func build_sky(world:FortWorld)->void:
 	world.environment.fog_enabled=true
 	world.environment.fog_density=0.00138
 	world.environment.fog_light_energy=.78
-	world.environment.fog_sun_scatter=0.07
+	world.environment.fog_sun_scatter=SUN_HAZE
 	world.environment.fog_aerial_perspective=0.075
 	# The sky paints its own horizon haze; scene fog over it would wash out clouds and stars.
 	world.environment.fog_sky_affect=0.0

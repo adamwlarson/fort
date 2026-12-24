@@ -136,8 +136,13 @@ static func scale_for(size:Vector2,choice:float)->float:
 	if choice<=1.0:return choice
 	return clampf(sqrt(choice*choice*16.0/9.0/maxf(1.0,size.x*size.y)),.25,1.0)
 
+## 720p is more than Low's usual share of a small window, and the slowest Macs have small screens.
+static func view_scale(size:Vector2)->float:
+	var scale:=scale_for(size,float(values.scale))
+	return minf(scale,TABLE.Low.scale) if preset=="Low" else scale
+
 static func fit(window:Window)->void:
-	window.scaling_3d_scale=scale_for(Vector2(window.size),float(values.scale))
+	window.scaling_3d_scale=view_scale(Vector2(window.size))
 
 static func apply(viewport:Viewport,world:FortWorld=null)->void:
 	load_preferences()
@@ -155,6 +160,7 @@ static func apply(viewport:Viewport,world:FortWorld=null)->void:
 	var gain:=1.0 if shade>0 else UNSHADED
 	world.sun.light_energy*=gain/float(world.sun.get_meta("gain",1.0))
 	world.sun.set_meta("gain",gain)
+	if world.environment:world.environment.fog_sun_scatter=FortVista.SUN_HAZE/gain # Haze lit by the sun needs no gain.
 	if shade>0:
 		var spec:Dictionary=SHADOWS[shade]
 		RenderingServer.directional_shadow_atlas_set_size(spec.map,true)
