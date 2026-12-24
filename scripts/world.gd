@@ -2124,6 +2124,7 @@ func toggle_pause()->void:
 	if hud.merchant.visible:hud.merchant.close_panel();return
 	if hud.cook.visible:hud.cook.close_panel();return
 	if hud.controls.visible:hud.controls.close_panel();return
+	if hud.graphics.visible:hud.graphics.close_panel();return
 	if get_parent().save_menu.panel.visible:get_parent().save_menu.close_panel();return
 	if castle.menu.panel.visible:castle.menu.close_panel();return
 	if hud.upgrade_menu.visible: hud.upgrade_menu.close_panel();return

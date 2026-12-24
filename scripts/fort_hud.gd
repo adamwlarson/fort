@@ -64,6 +64,7 @@ var fps_toggle:CheckButton
 var fps_counter:Label
 var fps_refresh:=0.0
 var controls:FortControls
+var graphics:FortGraphicsMenu
 var merchant:FortMerchant
 var cook:FortCookMenu
 var boosts:Label
@@ -168,6 +169,8 @@ func _ready() -> void:
 	boosts=label(null,Vector2(14,612),12,Color("#9fe3cb"));boosts.size=Vector2(520,18)
 	sheet=FortSheet.new();sheet.world=world;add_child(sheet)
 	var controls_button:=Button.new();controls_button.name="ControlsButton";controls_button.text="Controls";controls_button.pressed.connect(controls.open_panel);stack.add_child(controls_button)
+	graphics=FortGraphicsMenu.new();graphics.hud=self;add_child(graphics)
+	var graphics_button:=Button.new();graphics_button.name="GraphicsButton";graphics_button.text="Graphics";graphics_button.pressed.connect(graphics.open_panel);stack.add_child(graphics_button)
 	var unstuck:=Button.new();unstuck.name="UnstuckButton";unstuck.text="I'm stuck / move to safe ground";unstuck.custom_minimum_size.y=40
 	unstuck.tooltip_text="Find clear ground nearby, or near the hearth if necessary. Keeps your pack and health. 15-second cooldown."
 	unstuck.pressed.connect(func():world.request_action("unstuck");world.toggle_pause());stack.add_child(unstuck)
@@ -213,13 +216,6 @@ func _ready() -> void:
 		world.reduced_flash=value
 		save_display_preference("reduced_flash",value))
 	settings.add_child(flash)
-	var lighter:=CheckButton.new();lighter.name="PerformanceMode";lighter.text="Performance mode"
-	lighter.tooltip_text="Higher frame rate on laptops and small GPUs. Softer 3D image, shorter shadows and sparser ground plants. Changes this computer only."
-	lighter.button_pressed=FortGraphics.enabled
-	lighter.toggled.connect(func(value:bool):
-		FortGraphics.toggle(world,value)
-		save_display_preference(FortGraphics.KEY,value))
-	settings.add_child(lighter)
 	var note:=Label.new();note.text="Time keeps moving while this menu is open.";note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;note.add_theme_color_override("font_color",FortInterface.MUTED);note.add_theme_font_size_override("font_size",13);stack.add_child(note)
 	menu.hide()
 	_build_work_panels()

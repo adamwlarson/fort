@@ -181,8 +181,9 @@ static func instance_asset(parent:Node3D,key:String,poses:Array[Transform3D],rea
 ## Low plants and rubble spread over a whole ring of the map. One batch per ring always
 ## overlaps the view, so every clump in it was drawn into the scene and each shadow split.
 ## Tiles let the renderer skip what is behind the camera or too far away to make out.
+## `solid` props always cast shadows; plants follow the graphics settings.
 const SCATTER_TILE:=32.
-static func scatter(parent:Node3D,key:String,poses:Array[Transform3D],shadows:=false)->void:
+static func scatter(parent:Node3D,key:String,poses:Array[Transform3D],solid:=false)->void:
 	var tiles:Dictionary={}
 	for pose in poses:
 		var center:=Vector3((floorf(pose.origin.x/SCATTER_TILE)+.5)*SCATTER_TILE,0,(floorf(pose.origin.z/SCATTER_TILE)+.5)*SCATTER_TILE)
@@ -197,8 +198,7 @@ static func scatter(parent:Node3D,key:String,poses:Array[Transform3D],shadows:=f
 		parent.add_child(patch)
 		# Reach covers the corner of a tile, so levelled ground still re-seats its edge plants.
 		for batch in instance_asset(patch,key,tiles[center],SCATTER_TILE*.75):
-			FortGraphics.cover(batch,88.)
-			if not shadows:batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			FortGraphics.cover(batch,88.,not solid)
 
 static func make_grass(parent:Node3D,world:Node3D,rng:RandomNumberGenerator)->void:
 	var verts:=PackedVector3Array()

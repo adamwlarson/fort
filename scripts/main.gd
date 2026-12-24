@@ -114,6 +114,7 @@ func _ready() -> void:
 	# Every game RPC goes through the host; no peer-to-peer relay is needed.
 	multiplayer.server_relay = false
 	get_window().title = "FORT — Hearth & Home"
+	FortGraphics.start()
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
