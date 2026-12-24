@@ -27,7 +27,7 @@ func run()->void:
 	FortSave.test_directory="res://build/mac_perf/save";FortGround.home_override=FortGround.HOME;seed(3434)
 	var main:Node=load("res://scenes/main.tscn").instantiate();root.add_child(main);main._solo()
 	while main.world==null or main.world.local_player()==null:await process_frame
-	w=main.world;w.autosave_enabled=false;w.expedition.configure(3434);w.set_hearth_level(3) # The same world every run.;w.phase_time=200
+	w=main.world;w.autosave_enabled=false;w.expedition.configure(3434);w.set_hearth_level(3);w.phase_time=200 # The same world and hour every run.
 	var p:=w.local_player();p.invulnerable=1e6;p.look_pitch=-.17
 	await create_timer(1.).timeout
 	Engine.max_fps=0;DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
