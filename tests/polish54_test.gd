@@ -18,6 +18,7 @@ func run()->void:
 	scenery(w)
 	await shells(w)
 	await fight(w)
+	await solo_saves(main)
 	print("POLISH54_RESULT ","FAIL" if failed else "PASS")
 	quit(1 if failed else 0)
 
@@ -152,6 +153,36 @@ func scenery(w:FortWorld)->void:
 	var hearthfolk:Variant=FortArt.kiln_paint.get_shader_parameter("menace")
 	check(is_equal_approx(lit,.8) and (hearthfolk==null or is_zero_approx(hearthfolk)),"after dark only raiders catch the firelight")
 	w.kiln.nightfall(0.,w.crowd.groups)
+
+func entered(main:Node)->void:
+	var end:=Time.get_ticks_msec()+40000
+	while (main.world==null or is_instance_valid(main.entry)) and Time.get_ticks_msec()<end:await process_frame
+
+## A solo load goes through the loading curtain, which can be cancelled or clicked through twice.
+func solo_saves(main:Node)->void:
+	main.relay.edition=true
+	var w:FortWorld=main.world;var first:=w.expedition.seed_value
+	w.shared.wood=541;w.wave=3
+	var kept:bool=w.save_expedition("slot1")
+	w.shared.wood=99
+	kept=kept and w.save_expedition("slot2")
+	await main._leave_game()
+	main.load_expedition("slot1",true)
+	await process_frame
+	main.load_expedition("slot2",true)
+	await entered(main)
+	check(kept and main.world!=null and main.world.expedition.seed_value==first and main.world.shared.wood==541 and main.world.wave==3,"a solo save returns whole, even if another slot is picked while it loads")
+	check(main.multiplayer.multiplayer_peer is OfflineMultiplayerPeer and main.world.players.size()==1,"a solo load stays offline")
+	await main._leave_game()
+	main.load_expedition("slot1",true)
+	for i in 4:await process_frame
+	main.entry.cancelled.emit()
+	while main.returning_to_menu:await process_frame
+	check(main.world==null and main.pending_save.is_empty() and main.menu.visible,"cancelling a load returns to the title")
+	main._enter_solo()
+	await entered(main)
+	check(main.world!=null and main.world.expedition.seed_value!=first and main.world.wave!=3,"a new expedition after a cancelled load starts fresh")
+	main.world.autosave_enabled=false
 
 func shells(w:FortWorld)->void:
 	for kind in FortShell.ARC:

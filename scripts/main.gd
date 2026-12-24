@@ -151,7 +151,8 @@ func _notification(what:int)->void:
 		get_tree().quit()
 
 func load_expedition(slot:String,solo:=false)->void:
-	if is_instance_valid(world) or lobby_active or connecting:return
+	# A second choice while the curtain is up must not swap the save being unpacked.
+	if is_instance_valid(world) or lobby_active or connecting or is_instance_valid(entry):return
 	var result:=FortSave.read_slot(slot)
 	if result.error!="":status_label.text="Load failed: "+result.error;return
 	pending_save=result.data

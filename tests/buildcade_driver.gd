@@ -87,13 +87,17 @@ func run()->void:
 		if not game.connection_buttons.get_child(0).disabled or not "sign in" in game.status_label.text:
 			return fail("offline guidance")
 		game._solo()
+		game.world.shared.wood+=54
 		if not game.world.save_expedition("slot1"):return fail("offline save")
 		var original:int=game.world.expedition.seed_value
+		var stock:int=game.world.shared.wood
 		game._leave_game()
 		await process_frame;await process_frame
 		game.save_menu.open_panel(false)
 		game.save_menu.choose("slot1")
-		if game.world.expedition.seed_value!=original or not game.multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
+		# Since Fort 54 a solo load goes through the same loading curtain a crew gets.
+		if not await until(func():return is_instance_valid(game.world) and not is_instance_valid(game.entry)):return fail("offline load timed out")
+		if game.world.expedition.seed_value!=original or game.world.shared.wood!=stock or not game.multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
 			return fail("offline restore")
 		await finish("offline");return
 	exchange=OS.get_environment("FORT_ROOM_TEST_DIR")
