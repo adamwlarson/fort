@@ -36,6 +36,11 @@ static func build_sky(world:FortWorld)->void:
 	world.sun.directional_shadow_max_distance=110
 	world.sun.directional_shadow_blend_splits=true
 
+## How far into night the sky is, 0 to 1. It eases across dusk and dawn.
+static func darkness()->float:
+	var amount:Variant=sky.get_shader_parameter("night") if sky else null
+	return float(amount) if amount!=null else 0.
+
 static func update_light(world:FortWorld,delta:float,t:float)->void:
 	var night:=world.is_night
 	var blend:=clampf(delta*0.9,0,1)

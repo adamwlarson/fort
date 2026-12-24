@@ -39,6 +39,8 @@ func target(e:Dictionary)->Vector3:
 		if score<nearest:nearest=score;goal=d.node.position
 	return goal
 
+static func _shot(e:Dictionary)->String:return "enemy_arrow" if e.kind=="FireArcher" else "enemy_shell"
+
 func arm(e:Dictionary)->void:
 	if float(e.get("fuse_at",0))>0:return
 	e.fuse_at=world.clock+1.6;e.moving=false;e.node.velocity=Vector3.ZERO
@@ -61,7 +63,7 @@ func simulate(_id:int,e:Dictionary,delta:float)->bool:
 			e.attack=6.5 if flying else 4.8
 			var duration:=1.2 if flying else .95
 			projectiles.append({"at":world.clock+duration,"pos":goal,"radius":3.5 if flying else 2.8,"damage":(50.0 if flying else 36.0)*FortBalance.bite(world.wave),"owner":-1,"demolish":flying,"fire":not flying})
-			world.broadcast("recv_fx",[body.position+Vector3.UP*(.2 if flying else 1.5),Color("#f29557"),"","bomb_drop" if flying else "enemy_shell",goal])
+			world.broadcast("recv_fx",[body.position+Vector3.UP*(.2 if flying else 1.5),Color("#f29557"),"","bomb_drop" if flying else _shot(e),goal])
 	else:
 		var direction:Vector3=offset.normalized() if flying else world.horde.approach(_id,e,body,goal,int(e.get("aim_player",-1))>=0)
 		if not direction.is_finite():
@@ -70,7 +72,7 @@ func simulate(_id:int,e:Dictionary,delta:float)->bool:
 				e.attack=4.8
 				var point:Vector3=e.shell_point
 				projectiles.append({"at":world.clock+.95,"pos":point,"radius":2.8,"damage":36.0*FortBalance.bite(world.wave),"owner":-1,"fire":true})
-				world.broadcast("recv_fx",[body.position+Vector3.UP*1.5,Color("#f29557"),"","enemy_shell",point])
+				world.broadcast("recv_fx",[body.position+Vector3.UP*1.5,Color("#f29557"),"",_shot(e),point])
 			body.velocity=Vector3.ZERO;e.moving=false
 		elif flying:body.velocity=direction*8.1*(0.45 if e.slow>0 else 1.0);e.moving=true
 		else:
@@ -129,7 +131,7 @@ static func fx(parent:FortWorld,pos:Vector3,end:Vector3,kind:String)->void:
 			var tween:=parent.create_tween().set_parallel();tween.tween_property(chip,"position",destination,.5);tween.tween_property(chip,"scale",Vector3.ONE*.01,.6);tween.chain().tween_callback(chip.queue_free)
 		return
 	var point:=pos if kind in ["fuse","boss_slam"] else end
-	if audible:parent.sound.play("fuse" if kind=="fuse" else "frost_shell",-18)
+	if audible:parent.sound.play("fuse" if kind=="fuse" else ("crossbow" if kind=="enemy_arrow" else "frost_shell"),-18)
 	var duration:=1.8 if kind=="boss_slam" else (1.6 if kind=="fuse" else (1.2 if kind=="bomb_drop" else .95))
 	var radius:=6.0 if kind=="boss_slam" else (4.0 if kind=="fuse" else (3.5 if kind=="bomb_drop" else 2.8))
 	var mesh:=TorusMesh.new();mesh.inner_radius=radius-.07;mesh.outer_radius=radius+.07;mesh.rings=48;mesh.ring_segments=4
@@ -140,7 +142,4 @@ static func fx(parent:FortWorld,pos:Vector3,end:Vector3,kind:String)->void:
 	var timer:=parent.create_tween();timer.tween_interval(duration);timer.tween_callback(marker.queue_free);timer.tween_callback(warning.queue_free)
 	if kind=="fuse" and end.is_finite():parent.raiders.warnings.append({"owner":int(end.x),"marker":marker,"label":warning})
 	if kind in ["fuse","boss_slam"]:return
-	var bomb:=Visuals.mesh_node(SphereMesh.new(),Color("#d16b3f"),pos);bomb.scale=Vector3.ONE*.35;parent.add_child(bomb)
-	var motion:=parent.create_tween();motion.tween_method(func(t:float):
-		bomb.position=pos.lerp(point,t)+Vector3.UP*sin(t*PI)*(0.0 if kind=="bomb_drop" else 3.5),0.0,1.0,duration)
-	motion.tween_callback(bomb.queue_free)
+	FortShell.launch(parent,kind,pos,point,duration)

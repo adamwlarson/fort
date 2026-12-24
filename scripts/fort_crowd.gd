@@ -22,6 +22,7 @@ class Batch:
 	var base:=PackedFloat32Array()
 	var step:=PackedFloat32Array()
 	var used:=0
+	var paint:ShaderMaterial
 	func _init(parent:Node3D,kind:String,surface:MeshInstance3D,anim:AnimationPlayer)->void:
 		var source:ArrayMesh=MODELS[kind]
 		var texture:Texture2D=source.get_meta("poses")
@@ -29,6 +30,8 @@ class Batch:
 		var mat:=ShaderMaterial.new()
 		var clay:=FortArt.KILN_CAST.has(kind)
 		mat.shader=CLAY if clay else PAINTED
+		paint=mat
+		if clay and FortArt.kiln_foe:mat.set_shader_parameter("menace",FortArt.kiln_foe.get_shader_parameter("menace"))
 		mat.set_shader_parameter("poses",texture)
 		mat.set_shader_parameter("texel_width",1./texture.get_width())
 		if not clay:mat.set_shader_parameter("pigment",surface.mesh.surface_get_material(0).albedo_texture)
@@ -72,6 +75,14 @@ class Actor:
 var groups:Dictionary={}
 var active:Array[Actor]=[]
 var enabled:=DisplayServer.get_name()!="headless"
+
+## Build a kind's shared draw before its first raider arrives, and show one so it compiles.
+func prepare(parent:Node3D,kind:String,surface:MeshInstance3D,anim:AnimationPlayer,at:Transform3D)->void:
+	if not groups.has(kind):groups[kind]=Batch.new(parent,kind,surface,anim)
+	var g:Batch=groups[kind]
+	g.mesh.set_instance_transform(0,at)
+	g.mesh.set_instance_custom_data(0,Color(g.base[0],0.,0.,0.))
+	g.mesh.visible_instance_count=1
 
 func bind(parent:Node3D,e:Dictionary)->void:
 	if not enabled or e.camp!=-1 or e.has("elite") or not e.rigged or not MODELS.has(e.kind):return

@@ -8,7 +8,7 @@ extends RefCounted
 # like hand.R; older rigs without that bone fall back to an offset along the hand.
 const GRIP_OFFSET := Vector3(0, 0.085, -0.01)
 const LOOPS := ["Idle","Walk","Run","Gather","Build","Aim","March","Air","Ride","Ride_Rush","Downed","Ride_Gather","Ride_Build"]
-const ONCE := ["Axe_Swing","Heavy_Swing","Cast","Shoot","Thrust","Hit","Fall"]
+const ONCE := ["Axe_Swing","Swing_B","Swing_C","Heavy_Swing","Heavy_B","Cast","Shoot","Thrust","Hit","Fall"]
 static var body_mesh: Mesh
 static var axe_mesh: Mesh
 

@@ -1,0 +1,134 @@
+class_name FortGraphics
+extends RefCounted
+
+## Fort 54: what this machine draws. Nothing here touches the game itself, so a crew can mix
+## settings freely. A preset is chosen from the graphics card the first time the game runs.
+const SECTION:="graphics"
+const PRESETS:=["Low","Medium","High","Ultra"]
+const TABLE:={
+	"Low":{"scale":.67,"shadows":0,"grass":0,"ground":0,"aa":0},
+	"Medium":{"scale":1.0,"shadows":1,"grass":1,"ground":0,"aa":0},
+	"High":{"scale":1.0,"shadows":2,"grass":2,"ground":1,"aa":1},
+	"Ultra":{"scale":1.0,"shadows":3,"grass":2,"ground":1,"aa":2},
+}
+const CHOICES:={
+	"scale":[["50%",.5],["67%",.67],["80%",.8],["100%",1.0]],
+	"shadows":[["Off",0],["Near",1],["Standard",2],["Far",3]],
+	"grass":[["Sparse",0],["Medium",1],["Full",2]],
+	"ground":[["Simple",0],["Detailed",1]],
+	"aa":[["Off",0],["2x",1],["4x",2]],
+}
+## Shadow distance, cascades and map size for each shadow setting.
+const SHADOWS:=[{},{"reach":42.0,"splits":2,"map":2048},{"reach":75.0,"splits":2,"map":4096},{"reach":110.0,"splits":4,"map":4096}]
+## Share of the blades drawn, and how far away they fade out.
+const GRASS:=[{"share":.34,"reach":46.0,"plants":44.0},{"share":.66,"reach":64.0,"plants":64.0},{"share":1.0,"reach":82.0,"plants":88.0}]
+
+static var values:Dictionary={}
+static var preset:=""
+static var fullscreen:=false
+static var vsync:=true
+static var shake:=true
+static var loaded:=false
+
+## Shared memory and few cores: anything named here starts on Low. The OpenGL driver does not say
+## whether a card is integrated, so its name has to.
+static func suggested(adapter:String)->String:
+	var card:=adapter.to_lower()
+	for software in ["llvmpipe","swiftshader","microsoft basic","softpipe"]:
+		if card.contains(software):return "Low"
+	if card.contains("intel"):
+		# Arc boards carry a model number (A750, B580); Arc and Iris inside a processor do not.
+		var board:=RegEx.create_from_string("arc(\\(tm\\))? (pro )?[ab]\\d{3}")
+		if board.search(card)==null:return "Low"
+		return "High"
+	if card.contains("radeon") or card.contains("amd"):
+		var discrete:=RegEx.create_from_string("\\brx ?\\d{3,4}|radeon pro|\\bw[5-9]\\d00|radeon vii|vega (56|64)|\\br9 ")
+		return "High" if discrete.search(card) else "Low"
+	if card.contains("nvidia") or card.contains("geforce") or card.contains("quadro") or card.contains("rtx"):
+		var old:=RegEx.create_from_string("\\bmx ?\\d{3}|\\bgt ?\\d{3,4}\\b|\\b[6-9]\\d0m\\b")
+		return "Medium" if old.search(card) else "High"
+	return "Medium"
+
+static func load_preferences()->void:
+	if loaded:return
+	loaded=true
+	var config:=ConfigFile.new()
+	config.load(FortHUD.fps_settings_path())
+	var saved:Variant=config.get_value(SECTION,"preset","")
+	choose(saved if saved is String and TABLE.has(saved) else suggested(RenderingServer.get_video_adapter_name()))
+	if saved is String and saved=="Custom":
+		preset="Custom"
+		for key in CHOICES:
+			var value:Variant=config.get_value(SECTION,key,values[key])
+			for option in CHOICES[key]:
+				if typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_equal_approx(float(value),float(option[1])):values[key]=option[1]
+	fullscreen=config.get_value(SECTION,"fullscreen",false)==true
+	vsync=config.get_value(SECTION,"vsync",true)!=false
+	shake=config.get_value(SECTION,"shake",true)!=false
+
+static func choose(title:String)->void:
+	preset=title
+	values=TABLE[title].duplicate()
+
+static func change(key:String,value:Variant)->void:
+	values[key]=value
+	preset="Custom"
+	for title in PRESETS:
+		if TABLE[title]==values:preset=title
+
+static func save()->bool:
+	var path:=FortHUD.fps_settings_path()
+	var config:=ConfigFile.new();config.load(path)
+	config.set_value(SECTION,"preset",preset)
+	for key in values:config.set_value(SECTION,key,values[key])
+	config.set_value(SECTION,"fullscreen",fullscreen)
+	config.set_value(SECTION,"vsync",vsync)
+	config.set_value(SECTION,"shake",shake)
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path).get_base_dir())
+	return config.save(path)==OK
+
+static func level(key:String)->int:
+	load_preferences()
+	return int(values[key])
+
+static func apply_window()->void:
+	load_preferences()
+	if DisplayServer.get_name()=="headless" or "--fort-test" in OS.get_cmdline_user_args():return
+	var mode:=DisplayServer.window_get_mode()
+	var full:=mode in [DisplayServer.WINDOW_MODE_FULLSCREEN,DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+	if full!=fullscreen:DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
+
+static func apply(viewport:Viewport,world:FortWorld=null)->void:
+	load_preferences()
+	if DisplayServer.get_name()=="headless":return
+	viewport.scaling_3d_scale=float(values.scale)
+	viewport.msaa_3d=[Viewport.MSAA_DISABLED,Viewport.MSAA_2X,Viewport.MSAA_4X][level("aa")]
+	viewport.mesh_lod_threshold=[3.0,2.0,1.0][level("grass")]
+	if not is_instance_valid(world):return
+	var shade:int=level("shadows")
+	world.sun.shadow_enabled=shade>0
+	if shade>0:
+		var spec:Dictionary=SHADOWS[shade]
+		RenderingServer.directional_shadow_atlas_set_size(spec.map,true)
+		world.sun.directional_shadow_max_distance=spec.reach
+		world.sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if spec.splits==4 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		world.sun.directional_shadow_blend_splits=spec.splits==4
+	FortGround.set_detail(level("ground")==1)
+	for node in world.get_tree().get_nodes_in_group("small_shade"):shade_small(node)
+	for node in world.get_tree().get_nodes_in_group("groundcover"):trim(node)
+	if FortFoliage.grass_material:FortFoliage.grass_material.set_shader_parameter("reach",float(GRASS[level("grass")].reach))
+
+## Pebbles and knee-high rocks sit in grass: their shadows cost a draw each per cascade and are
+## hardly seen, so only the highest setting keeps them.
+static func shade_small(node:Node)->void:
+	(node as GeometryInstance3D).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if level("shadows")>=3 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## Grass blades were placed in random order, so drawing the first part of a tile thins it evenly.
+static func trim(node:Node)->void:
+	var spec:Dictionary=GRASS[level("grass")]
+	var batch:=node as MultiMeshInstance3D
+	if batch.has_meta("blades"):
+		batch.multimesh.visible_instance_count=-1 if spec.share>=1.0 else roundi(batch.multimesh.instance_count*float(spec.share))
+		batch.visibility_range_end=float(spec.reach)+23.0
+	else:batch.visibility_range_end=minf(float(batch.get_meta("reach",88.0)),float(spec.plants)+16.0)

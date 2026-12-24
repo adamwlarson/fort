@@ -17,6 +17,7 @@ static func clump_mesh()->ArrayMesh:
 	var arrays:=[];arrays.resize(Mesh.ARRAY_MAX);arrays[Mesh.ARRAY_VERTEX]=vertices;arrays[Mesh.ARRAY_TEX_UV]=uv;arrays[Mesh.ARRAY_NORMAL]=normals
 	blade_mesh=ArrayMesh.new();blade_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	grass_material=ShaderMaterial.new();grass_material.shader=preload("res://assets/shaders/living_grass.gdshader")
+	grass_material.set_shader_parameter("reach",float(FortGraphics.GRASS[FortGraphics.level("grass")].reach))
 	return blade_mesh
 
 static func clear(_world:FortWorld,p:Vector3,inner:float)->bool:
@@ -162,14 +163,15 @@ func _plant(center:Vector3)->Node3D:
 	var batch:=MultiMeshInstance3D.new();batch.name="GrassPatch"
 	var multi:=MultiMesh.new();multi.transform_format=MultiMesh.TRANSFORM_3D;multi.use_colors=true;multi.mesh=blade_mesh;multi.instance_count=poses.size()
 	for i in poses.size():multi.set_instance_transform(i,poses[i]);multi.set_instance_color(i,shades[i])
-	batch.multimesh=multi;batch.material_override=grass_material;batch.visibility_range_end=105;batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;patch_root.add_child(batch)
+	batch.multimesh=multi;batch.material_override=grass_material;batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;patch_root.add_child(batch)
+	batch.set_meta("blades",true);batch.add_to_group("groundcover");FortGraphics.trim(batch)
 	FortGround.ground_batch(batch,18.0,.025)
 	FortLandscape.instance_asset(patch_root,plant,bushes,18.0,true)
 	FortLandscape.instance_asset(patch_root,flowers,blooms,18.0,true)
 	FortLandscape.instance_asset(patch_root,"forest_floor",litter,18.0,true)
 	for child in patch_root.get_children():
 		if child is GeometryInstance3D and child!=batch:
-			child.visibility_range_end=88
+			child.add_to_group("groundcover");FortGraphics.trim(child)
 			child.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if inner>=154. and child is MultiMeshInstance3D:
 				var parts:MultiMesh=child.multimesh

@@ -50,12 +50,10 @@ func forecast()->void:
 	crew=clampi(world.players.size(),1,GameData.MAX_PLAYERS)
 	revision+=1
 
+func mass()->float:return FortBalance.mass(night,crew,power) if active else 1.0
+func price(kind:String)->int:return roundi(int(FortBalance.COST[kind])*mass())
+
 func planned_budget()->int:
-	# All crews start with the same two towers' worth of stock. The first
-	# night adds bodies for extra players more slowly than later raids do.
-	if opening:
-		var helpers:=crew-1
-		return roundi((1470+375*helpers+60*helpers*helpers)*power)
 	return roundi(FortBalance.budget(night,hearth,crew)*power)
 
 func packet(index:int)->int:
@@ -150,13 +148,13 @@ func tick(delta:float)->void:
 			var candidates:Array[String]=[]
 			for kind in FortBalance.pool(night):
 				if opening and kind=="EmberRunner" and (pulse==0 or (pulse==1 and elapsed<pulse_start(1)+5.5)):continue
-				if int(FortBalance.COST[kind])>allowance-pulse_spent:continue
+				if price(kind)>allowance-pulse_spent:continue
 				if int(counts.get(FortBalance.category(kind),0))>=FortBalance.special_cap(kind,night,crew):continue
 				candidates.append(kind)
 			if candidates.is_empty():break
 			pending_kind=candidates[rng.randi_range(0,candidates.size()-1)]
 		# Save threat for the chosen specialist rather than spending every trickle on Raiders.
-		if int(FortBalance.COST[pending_kind])>due-pulse_spent:break
+		if price(pending_kind)>due-pulse_spent:break
 		var kind:=pending_kind
 		# A champion instead of a common raider, when the night is late enough and the budget allows.
 		var elite:=""
@@ -165,8 +163,8 @@ func tick(delta:float)->void:
 		var angle:=lane*PI/2+rng.randf_range(-.76,.76)
 		if not world._spawn_enemy(kind,angle,elite):break
 		pending_kind=""
-		var price:=FortElites.cost(kind) if elite!="" else int(FortBalance.COST[kind])
-		pulse_spent+=price;spent+=price
+		var paid:=FortElites.cost(kind) if elite!="" else price(kind)
+		pulse_spent+=paid;spent+=paid
 		if elite!="":counts["elite"]=int(counts.get("elite",0))+1;metrics.elites=int(metrics.get("elites",0))+1
 		counts.all+=1;var category:=FortBalance.category(kind);counts[category]=int(counts.get(category,0))+1
 		metrics.spent_threat=spent;metrics.spawned+=1;metrics.peak_active=maxi(int(metrics.peak_active),int(counts.all))

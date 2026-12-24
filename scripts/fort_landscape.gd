@@ -85,8 +85,8 @@ static func populate(world:Node3D,staged:=false)->FortFoliage:
 		var basis:=Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*rng.randf_range(0.65,1.3))
 		if FortGround.flat(p,LANDMARKS[1].pos)>16 and i%3==0:flowers.append(Transform3D(basis,p))
 		else:ferns.append(Transform3D(basis,p))
-	instance_asset(root,"fern",ferns)
-	instance_asset(root,"wildflowers",flowers)
+	scatter(root,"fern",ferns)
+	scatter(root,"wildflowers",flowers)
 	for i in 65:
 		var p:=Vector3(rng.randf_range(-68,68),0,rng.randf_range(-68,68))
 		if not clear_for_scenery(world,p,1.3):continue
@@ -119,6 +119,9 @@ static func place(parent:Node3D,key:String,pos:Vector3,yaw:=0.0,scale_factor:=1.
 	model.position=pos
 	model.rotation.y=yaw
 	model.scale*=scale_factor
+	if key in ["moss_rock","fern"]:
+		for part in model.find_children("*","MeshInstance3D",true,false):
+			part.add_to_group("small_shade");FortGraphics.shade_small(part)
 	# `pos.y` is the height above the ground here, wherever the terrain puts it.
 	FortGround.ground(model,pos.y,.5 if pos.y==0.0 else 0.0)
 	return model
@@ -154,7 +157,30 @@ static func collect_parts(node:Node,pose:Transform3D,parts:Array)->void:
 	if node is MeshInstance3D:parts.append({"mesh":node.mesh,"pose":pose})
 	for child in node.get_children():collect_parts(child,pose,parts)
 
-static func instance_asset(parent:Node3D,key:String,poses:Array[Transform3D],reach:=INF,seated:=false)->Array[MultiMeshInstance3D]:
+## Fort 54: loose plants and pebbles over open country. One batch for a whole region was never out
+## of view and never far enough away to use a simpler mesh, and the sun drew all of it again for
+## its shadows: two thirds of every triangle on screen. In squares, only what is near is drawn.
+const SCATTER_TILE:=32.0
+const SCATTER_RANGE:={"wildflowers":72.0,"fern":88.0,"moss_rock":96.0}
+static func scatter(parent:Node3D,key:String,poses:Array[Transform3D])->void:
+	var tiles:Dictionary={}
+	for pose in poses:
+		var tile:=Vector2i(floori(pose.origin.x/SCATTER_TILE),floori(pose.origin.z/SCATTER_TILE))
+		if not tiles.has(tile):
+			var fresh:Array[Transform3D]=[]
+			tiles[tile]=fresh
+		var centre:=Vector3((tile.x+.5)*SCATTER_TILE,0,(tile.y+.5)*SCATTER_TILE)
+		tiles[tile].append(Transform3D(pose.basis,pose.origin-centre))
+	for tile in tiles:
+		var centre:=Vector3((tile.x+.5)*SCATTER_TILE,0,(tile.y+.5)*SCATTER_TILE)
+		for batch in instance_asset(parent,key,tiles[tile],SCATTER_TILE,false,centre):
+			batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			batch.set_meta("reach",float(SCATTER_RANGE.get(key,88.0))+SCATTER_TILE*.5)
+			batch.add_to_group("groundcover")
+			FortGraphics.trim(batch)
+			batch.visibility_range_end_margin=4.0
+
+static func instance_asset(parent:Node3D,key:String,poses:Array[Transform3D],reach:=INF,seated:=false,at:=Vector3.ZERO)->Array[MultiMeshInstance3D]:
 	var batches:Array[MultiMeshInstance3D]=[]
 	if poses.is_empty():return batches
 	if not asset_parts.has(key):
@@ -172,6 +198,7 @@ static func instance_asset(parent:Node3D,key:String,poses:Array[Transform3D],rea
 		multimesh.instance_count=poses.size()
 		for i in poses.size():multimesh.set_instance_transform(i,poses[i]*part.pose)
 		batch.multimesh=multimesh
+		batch.position=at
 		parent.add_child(batch)
 		if seated:FortGround.ground_seated(batch,reach)
 		else:FortGround.ground_batch(batch,reach)

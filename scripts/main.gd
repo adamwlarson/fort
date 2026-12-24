@@ -97,6 +97,7 @@ func crew_ping()->int:
 	return worst
 
 func _process(_delta: float) -> void:
+	if not FortWarmup.queue.is_empty():FortWarmup.collect()
 	if not ready_peers.is_empty():_probe_crew(Time.get_ticks_msec())
 	if is_instance_valid(entry) and Time.get_ticks_msec()-entry.started>90000:
 		_leave_game("Joining timed out. Check the host is still in the expedition, then rejoin.")
@@ -119,7 +120,10 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
+	FortGraphics.apply_window()
+	FortGraphics.apply(get_viewport())
 	_build_menu()
+	FortWarmup.request()
 	save_menu=FortSaveMenu.new();save_menu.main=self;add_child(save_menu)
 	get_tree().auto_accept_quit=false
 	relay.room_lost.connect(_relay_lost)
@@ -153,8 +157,8 @@ func load_expedition(slot:String,solo:=false)->void:
 	pending_save=result.data
 	recovered_save=result.get("recovered",false)
 	if relay.edition and (solo or not relay.connected()):
-		_solo()
-		if recovered_save:world.show_toast("Recovered the previous backup checkpoint.")
+		await _enter_solo()
+		if recovered_save and is_instance_valid(world):world.show_toast("Recovered the previous backup checkpoint.")
 	else:_host()
 
 func save_and_leave()->void:
@@ -299,7 +303,7 @@ func _build_menu() -> void:
 	else:_direct_settings(stack)
 	var solo_button:=_button("PLAY SOLO",Color("bb8037"))
 	FortInterface.action(solo_button,true)
-	solo_button.pressed.connect(_solo)
+	solo_button.pressed.connect(_enter_solo)
 	stack.add_child(solo_button)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -334,6 +338,18 @@ func _build_menu() -> void:
 	load_button.custom_minimum_size.y=40
 	stack.add_child(load_button)
 	load_button.pressed.connect(func():save_menu.open_panel(false))
+	var graphics:=FortGraphicsPanel.new()
+	graphics.viewport=get_viewport()
+	menu.add_child.call_deferred(graphics)
+	var graphics_button:=Button.new()
+	graphics_button.name="GraphicsButton"
+	graphics_button.text="Graphics settings"
+	graphics_button.flat=true
+	graphics_button.add_theme_font_size_override("font_size",13)
+	graphics_button.modulate=FortInterface.GOLD
+	stack.add_child(graphics_button)
+	graphics_button.pressed.connect(func():graphics.open_panel();entry_screen.hide())
+	graphics.closed.connect(entry_screen.show)
 	row.visibility_changed.connect(func():
 		solo_button.visible=not connecting
 		load_button.visible=not connecting)
@@ -532,6 +548,17 @@ func _on_class_selected(index:int) -> void:
 	class_description.add_theme_color_override("font_color",FortInterface.PAPER)
 	_replace_preview_dwarf()
 
+## Play solo from the title screen: the same curtain a crew gets, so the land is built, the raid's
+## models are ready and nothing freezes in the first minute.
+func _enter_solo()->void:
+	if is_instance_valid(world) or lobby_active or connecting or is_instance_valid(entry):return
+	internet.stop()
+	multiplayer.multiplayer_peer=OfflineMultiplayerPeer.new()
+	player_info={1:{"name":_safe_name(),"class":selected_class,"ready":true}}
+	lobby_active=true
+	await _launch_from_lobby()
+
+## The same game at once, without a curtain. Used by the tests.
 func _solo()->void:
 	if is_instance_valid(world) or lobby_active or connecting:return
 	internet.stop()
@@ -858,6 +885,9 @@ func _stage_world(seed_value:int,tier:int)->bool:
 		if player_info.has(id):
 			staging.add_network_player(id,player_info[id])
 			Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	ticket.set_status("Scouting the enemy",.86)
+	await FortWarmup.run(staging)
+	if not is_instance_valid(ticket) or entry!=ticket:return false
 	ticket.set_status("Restoring the expedition" if multiplayer.is_server() else "Syncing with the host",.90)
 	await get_tree().process_frame
 	return is_instance_valid(ticket) and entry==ticket

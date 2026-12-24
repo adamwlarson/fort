@@ -4,6 +4,8 @@ A playable Godot co-op survival build for one to eight dwarves. Gather by day, r
 
 ## Play
 
+**Fort 54 · Fired in the Kiln** · A gentler second night, graphics settings, three-swing chains and rebuilt raiders. Open **Graphics settings** on the title screen if the game runs slowly. [What changed](RELEASE_NOTES_54.md)
+
 **Fort 52 · Crew connections** · Press **F3** to show or hide FPS and ping. Hosts and guests now see loading progress before entering a shared expedition. [Multiplayer changes](RELEASE_NOTES_52.md)
 
 **Fort 51 · Blackthorn Legion** · Reach Hearth 2, cycle **M** to the world map and follow the coral marker to Briarwatch. Rescue Mira, break the shield line and take the fortress from Vargan. [Playing the new campaign](RELEASE_NOTES_51.md)

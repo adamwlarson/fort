@@ -4,6 +4,8 @@ varying vec3 pos;
 uniform float fill = 0.10;
 uniform float windup = 0.0;
 uniform float building = 0.0;
+// Raiders only, 0 by day to 1 at night.
+uniform float menace = 0.0;
 void vertex() {
 #ifdef FORT_CROWD
     pose_crowd(VERTEX, NORMAL, INSTANCE_CUSTOM.x, vec4(UV2.x), vec4(1.,0.,0.,0.));
@@ -67,4 +69,7 @@ void fragment(){
     EMISSION += stone_tint * temper * (edge*.11 + heat*.33) * (.8+.2*sin(2.3*TIME+pos.y*4.));
 #endif
     EMISSION += heat*vec3(.07,.032,.005)*edge;
+    // After dark: an ember-lit outline, glowing porcelain and brighter coals.
+    float outline = pow(1.-max(0.,dot(NORMAL,VIEW)),1.9);
+    EMISSION += menace*(vec3(.62,.235,.085)*outline*.55 + pigment*(.055*(1.-heat) + smoothstep(.42,.8,paint.g)*.22*(1.-heat) + heat*.12));
 }

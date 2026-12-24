@@ -103,6 +103,15 @@ var stats:Dictionary={}
 var stats_revision:=0
 var rune:=""
 var legacy_claims:=0
+## Fort 54: where this dwarf is in a chain of blows (host), and how a landed one feels (local).
+var chain_step:=0
+var chain_until:=-1.
+var chain_weapon:=""
+var hold:=0.
+var trauma:=0.
+var shoulder:=0.
+var stance:FortStance
+var trail:FortTrail
 
 func weapon_power(kind:String)->float:
 	return (1.0+(int(weapon_levels.get(kind,1))-1)*.25)*FortStats.damage_multiplier(self)*(1.1 if world and world.vaults and world.vaults.relic(self)==0 else 1.)*(1.25 if FortCooking.has(self,"fiery") else 1.0)
@@ -165,6 +174,7 @@ func _ready() -> void:
 	if animation_player:
 		FortEquipment.pose_clips(animation_player)
 		animation_player.play("Idle")
+		stance=FortStance.attach(equipment.skeleton)
 	gear_root = Node3D.new()
 	visual_root.add_child(gear_root)
 	nameplate = Visuals.label_3d(display_name, GameData.class_data(class_id).color.lightened(0.3), 1.95)
@@ -383,7 +393,7 @@ func _physics_process(delta: float) -> void:
 	attack_buffer=maxf(0,attack_buffer-delta)
 	ability_cooldown = maxf(0, ability_cooldown - delta)
 	rally_time = maxf(0, rally_time - delta)
-	action_time = maxf(0, action_time - delta)
+	if hold<=0.:action_time = maxf(0, action_time - delta)
 	invulnerable = maxf(0, invulnerable - delta)
 	down_time = maxf(0, down_time - delta)
 	_animate(delta)
@@ -410,7 +420,12 @@ func _physics_process(delta: float) -> void:
 	arm.spring_length=lerpf(arm.spring_length,distance,1.-exp(-delta*5.5))
 	var ride_fov:=3.5*smoothstep(6.,15.,Vector2(velocity.x,velocity.z).length()) if riding else 0.
 	camera.fov=lerpf(camera.fov,56.0 if aiming() else (67.0 if world.vaults.local() else 62.0+ride_fov),1-exp(-8*delta))
-	camera.h_offset=lerpf(camera.h_offset,.85 if GameData.ranged(weapon) or mounted_ballista>=0 else 0.0,1-exp(-8*delta))
+	shoulder=lerpf(shoulder,.85 if GameData.ranged(weapon) or mounted_ballista>=0 else 0.0,1-exp(-8*delta))
+	trauma=move_toward(trauma,0.,delta*2.6)
+	# The arm places the camera, so a jolt moves the frame: a small slide that never turns the aim.
+	var sway:=pow(trauma,1.5)*.2
+	camera.h_offset=shoulder+sin(world.clock*71.)*sway
+	camera.v_offset=cos(world.clock*53.)*sway*.8
 	if world.kingdom.underway(peer_id) or (world.vaults.local() and world.vaults.s.phase=="rail"):
 		velocity=Vector3.ZERO
 		return
@@ -445,7 +460,7 @@ func _physics_process(delta: float) -> void:
 		blink_delay=3.
 		blink_time=.17
 		world.request_action("forge_blink",{})
-	if action_time > 0 and travel_mode == 0: speed *= 0.5
+	if action_time > 0 and travel_mode == 0: speed *= .7 if action_kind=="attack" else .5
 	if FortCooking.has(self,"fleet"): speed *= 1.15
 	if travel_mode>=FortMounts.HART:speed=minf(speed,26.)
 	# Wading through a lake is slower going than the meadow.
@@ -542,6 +557,9 @@ func _animate(delta: float) -> void:
 		var ammo:=weapon_visual.find_child("LoadedAmmo*",true,false)
 		if ammo:ammo.visible=not (action_kind=="attack" and action_time>0.22 and action_time<0.93)
 	if not animation_player:return
+	if hold>0.:
+		hold=maxf(0.,hold-delta)
+		animation_player.active=hold<=0.
 	var visual_velocity:=velocity if motion.frames.is_empty() else motion.velocity
 	var speed:=Vector2(visual_velocity.x,visual_velocity.z).length()
 	# Keep the jump through its apex when vertical velocity briefly passes zero.
@@ -556,6 +574,7 @@ func _animate(delta: float) -> void:
 		mount_visual.visible=health>0
 		if health<=0:visual_root.position=Vector3.ZERO
 	if health<=0:
+		if stance:stance.weight=0.;stance.active=false
 		if not animation_player.current_animation in ["Fall","Downed"]:
 			animation_player.speed_scale=1.0
 			animation_player.play("Fall",0.08);animation_player.queue("Downed")
@@ -573,11 +592,16 @@ func _animate(delta: float) -> void:
 	dwarf_visual.rotation.z=turn_weight
 	dwarf_visual.rotation.x=landing*.115
 	landing=move_toward(landing,0.,delta*5.)
+	var base_speed:float=GameData.class_data(class_id).speed
+	sprinting=speed>base_speed*(1.10 if sprinting else 1.19)
+	if stance and (action_time>0 or stance.weight>0.):
+		var gait:="March" if GameData.ranged(weapon) or weapon=="Pike" else ("Run" if sprinting else "Walk")
+		var going:=action_time>0 and speed>.6 and not riding and not airborne
+		var ahead:=(visual_root.basis*presentation.basis).inverse()*Vector3(visual_velocity.x,0,visual_velocity.z)
+		stance.drive(animation_player,gait,ahead,speed/float(STRIDE[gait]),going,0. if hold>0. else delta)
 	if action_time>0:return
 	var prev:=animation_player.current_animation
 	var moving:=speed>(.22 if STRIDE.has(prev) else .59) if is_local_player() else remote_moving
-	var base_speed:float=GameData.class_data(class_id).speed
-	sprinting=speed>base_speed*(1.10 if sprinting else 1.19)
 	var clip:="Idle"
 	if moving:clip="Run" if sprinting else "Walk"
 	if GameData.ranged(weapon) or weapon=="Pike":clip="March" if moving else "Aim"
@@ -588,6 +612,7 @@ func _animate(delta: float) -> void:
 		var phase:=animation_player.current_animation_position/animation_player.current_animation_length if match_step else 0.
 		animation_player.play(clip,.12 if match_step else .10)
 		if match_step:animation_player.seek(phase*animation_player.current_animation_length)
+		elif STRIDE.has(clip) and stance and stance.weight>.3:animation_player.seek(stance.phase*animation_player.current_animation_length)
 		elif riding and mount_visual.has_meta("paces"):
 			var pace:AnimationPlayer=mount_visual.get_meta("paces")
 			animation_player.seek((pace.current_animation_position/pace.current_animation_length)*animation_player.current_animation_length)
@@ -624,28 +649,45 @@ func _try_attack() -> void:
 		visual_root.rotation.y = atan2(aim_direction().x, aim_direction().z)
 		world.player_attack(self, shot_direction() if GameData.ranged(weapon) else aim_direction())
 
-func play_action(kind: String) -> void:
+## A shove for the camera, strongest wins. `amount` runs 0 to 1.
+func jolt(amount:float)->void:
+	if is_local_player() and FortGraphics.shake:trauma=maxf(trauma,minf(1.,amount))
+
+func play_action(kind: String,step:=0) -> void:
 	if health <= 0: return
 	action_time = 0.70
 	action_kind=kind
+	hold=0.
 	if kind=="construct" and not is_instance_valid(work_hammer):
 		work_hammer=FortArt.asset("weapon_hammer");equipment.socket.add_child(work_hammer)
 	if animation_player:
 		var clip:="Axe_Swing"
+		animation_player.active=true
 		animation_player.speed_scale=1.65
-		if kind=="attack" and weapon=="Pike":
-			action_time=.85;clip="Thrust";animation_player.speed_scale=1.0
-		elif kind=="attack" and GameData.ranged(weapon):
+		if stance and STRIDE.has(animation_player.current_animation):stance.phase=animation_player.current_animation_position/animation_player.current_animation_length
+		if kind=="attack" and GameData.ranged(weapon):
 			action_time=GameData.WEAPONS[weapon].cooldown
 			clip="Shoot";animation_player.speed_scale=1.05/action_time
-		elif kind=="attack" and weapon in ["Hammer","Greatmaul","Warpick"]:
-			action_time=float(GameData.WEAPONS[weapon].cooldown)-.07
-			clip="Heavy_Swing";animation_player.speed_scale=.667/maxf(.1,float(GameData.WEAPONS[weapon].windup))
+		elif kind=="attack":
+			var power:=FortStrike.power(weapon,step)
+			var windup:=FortStrike.windup(weapon,step)
+			clip=FortStrike.clip(weapon,step)
+			if not animation_player.has_animation(clip):clip=FortStrike.clip(weapon,0)
+			if weapon=="Pike":action_time=.85
+			elif power==3:action_time=float(GameData.WEAPONS[weapon].cooldown)-.07
+			elif power==2:action_time=.76
+			# The blade arrives when the host resolves the blow, whatever the weapon's weight.
+			animation_player.speed_scale=float(FortStrike.CONTACT[clip])/maxf(.1,windup)
+			if DisplayServer.get_name()!="headless" and position.distance_squared_to(world.local_player().position if world.local_player() else position)<1600.:
+				if not trail:trail=FortTrail.attach(self)
+				trail.begin(windup-(.17 if power==3 else .13),windup+.09,power)
 		elif kind=="gather":clip="Gather";animation_player.speed_scale=1.0
 		elif kind in ["repair","construct"]:clip="Build";animation_player.speed_scale=1.0
 		elif kind=="ability":clip="Cast";animation_player.speed_scale=1.25;action_time=.8
 		# In the saddle the same work is done seated, legs staying on the pony.
-		if FortMounts.riding(travel_mode) and animation_player.has_animation("Ride_"+clip):clip="Ride_"+clip
+		if FortMounts.riding(travel_mode):
+			if kind=="attack" and not GameData.ranged(weapon) and not animation_player.has_animation("Ride_"+clip):clip=FortStrike.clip(weapon,0)
+			if animation_player.has_animation("Ride_"+clip):clip="Ride_"+clip
 		animation_player.play(clip, 0.06)
 		animation_player.seek(0, true)
 

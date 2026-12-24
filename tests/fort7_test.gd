@@ -17,7 +17,7 @@ func run()->void:
 	check(w.night_length(1)==85 and w.night_length(10)==130,"nights lengthen five seconds per wave")
 	w.set_hearth_level(3);check(w.night_length(10)==160,"expanded hearth adds travel time without a large damage multiplier")
 	check(w.progression.sites.size()==9,"three guarded villages join the six original treasure sites")
-	for kind in ["watchtower7","upgrade_iron","upgrade_aether","weapon_pike","weapon_repeater","sapper7","cinderlobber","bombwing","village_house","village_well"]:
+	for kind in ["watchtower7","upgrade_iron","upgrade_aether","weapon_pike","weapon_repeater","sapper7","kiln_cinderlobber","kiln_bombwing","village_house","village_well"]:
 		var asset:=FortArt.asset(kind);check(asset!=null,"Blender asset loads: "+kind);asset.free()
 	for kind in ["Sapper","Cinderlobber","Bombwing"]:
 		var asset:=FortArt.make_enemy(kind);var animator:=FortPlayer.find_animation(asset)

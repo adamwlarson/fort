@@ -111,7 +111,7 @@ static func build(world:FortWorld)->void:
 		var pose:=Transform3D(Basis(Vector3.UP,random.randf()*TAU).scaled(Vector3.ONE*random.randf_range(.6,1.1)),p)
 		if i%7==0:flowers.append(pose)
 		else:grass.append(pose)
-	FortLandscape.instance_asset(root,"fern",grass);FortLandscape.instance_asset(root,"wildflowers",flowers)
+	FortLandscape.scatter(root,"fern",grass);FortLandscape.scatter(root,"wildflowers",flowers)
 	var direction:=origin(world.expedition.seed_value).normalized()
 	var guide:=FortLandscape.place(world.frontier,"trail_sign",Vector3(direction.x,0,direction.z).normalized()*77)
 	var caption:=Visuals.label_3d("HOLLOWBACK RIDGE\nFOLLOW THIS TRAIL / HEARTH 2",Color("#ead3a1"),2.4);caption.visibility_range_end=70;guide.add_child(caption)

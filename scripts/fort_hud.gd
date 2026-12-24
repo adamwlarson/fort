@@ -53,6 +53,7 @@ var stock_progress: Label
 var stock_meter: ProgressBar
 var hints: Label
 var menu_scrim: ColorRect
+var graphics:FortGraphicsPanel
 var stock_icons:HFlowContainer
 var forge:FortForge
 var weapon_label:Label
@@ -93,8 +94,8 @@ func _ready() -> void:
 	phase=label(top,Vector2(38,9),14,FortInterface.GOLD)
 	phase.draw.connect(_draw_phase)
 	phase.add_theme_font_override("font",FortInterface.face())
-	hearth=bar(top,Vector2(161,10),Vector2(176,8),FortInterface.GOLD)
-	economy=label(top,Vector2(161,20),12,FortInterface.PAPER)
+	hearth=bar(top,Vector2(190,10),Vector2(147,8),FortInterface.GOLD)
+	economy=label(top,Vector2(190,20),12,FortInterface.PAPER)
 	stock_icons=HFlowContainer.new()
 	stock_icons.position=Vector2(14,42)
 	stock_icons.size=Vector2(326,22)
@@ -168,6 +169,10 @@ func _ready() -> void:
 	boosts=label(null,Vector2(14,612),12,Color("#9fe3cb"));boosts.size=Vector2(520,18)
 	sheet=FortSheet.new();sheet.world=world;add_child(sheet)
 	var controls_button:=Button.new();controls_button.name="ControlsButton";controls_button.text="Controls";controls_button.pressed.connect(controls.open_panel);stack.add_child(controls_button)
+	graphics=FortGraphicsPanel.new();graphics.viewport=world.get_viewport();graphics.world=world;add_child(graphics)
+	graphics.closed.connect(menu.show)
+	var graphics_button:=Button.new();graphics_button.name="GraphicsButton";graphics_button.text="Graphics"
+	graphics_button.pressed.connect(func():graphics.open_panel();menu.hide());stack.add_child(graphics_button)
 	var unstuck:=Button.new();unstuck.name="UnstuckButton";unstuck.text="I'm stuck / move to safe ground";unstuck.custom_minimum_size.y=40
 	unstuck.tooltip_text="Find clear ground nearby, or near the hearth if necessary. Keeps your pack and health. 15-second cooldown."
 	unstuck.pressed.connect(func():world.request_action("unstuck");world.toggle_pause());stack.add_child(unstuck)
@@ -329,7 +334,7 @@ func _process(delta:float)->void:
 	var p:FortPlayer=world.local_player()
 	phase.text="%s %d  ·  %02d:%02d"%["NIGHT" if world.is_night else "DAY",world.wave if world.is_night else world.wave+1,maxi(0,int(world.phase_time))/60,maxi(0,int(world.phase_time))%60]
 	hearth.value=world.fort_health/world.fort_max_health*100
-	economy.text="HEARTH TIER %d   %d / %d"%[world.hearth_level,world.fort_health,world.fort_max_health]
+	economy.text="HEARTH %d   %d / %d"%[world.hearth_level,world.fort_health,world.fort_max_health]
 	for kind in stock_labels:
 		stock_labels[kind].text="%d%s"%[int(world.shared.get(kind,0)),FortGlyphs.g(kind)]
 		stock_labels[kind].visible=kind in ["wood","stone","crystal"] or int(world.shared.get(kind,0))>0

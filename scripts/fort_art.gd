@@ -12,12 +12,34 @@ static var dwarf_palette:Dictionary = {}
 static var swarm_meshes:Dictionary = {}
 static var scene_cache:Dictionary = {}
 
-const KILN_CAST := {"Raider":"raider","Brute":"brute","EmberRunner":"emberrunner","Sapper":"sapper","Briarhart":"briarhart","Gloamwing":"gloamwing","Vargan":"vargan","Thornshield":"thornshield","Thornseer":"thornseer","Briarhound":"briarhound"}
+const KILN_CAST := {"Raider":"raider","Brute":"brute","EmberRunner":"emberrunner","Sapper":"sapper","Briarhart":"briarhart","Gloamwing":"gloamwing","Vargan":"vargan","Thornshield":"thornshield","Thornseer":"thornseer","Briarhound":"briarhound",
+	"Prowler":"prowler","Shieldguard":"shieldguard","Hexer":"hexer","Cinderlobber":"cinderlobber","FireArcher":"firearcher","Ashwing":"ashwing","Bombwing":"bombwing"}
 static var kiln_paint:ShaderMaterial
 static var kiln_buildings:ShaderMaterial
+## Raiders wear their own copy of the paint: after dark their edges and masks catch the firelight.
+static var kiln_foe:ShaderMaterial
 static var kiln_windup:ShaderMaterial
 static var kiln_windows:ShaderMaterial
 static var canopy:ShaderMaterial
+
+## Fort 54: minerals are built from up to 26 loose pieces and stand all over the map. Each piece
+## was its own draw, once more per shadow cascade; tests/bake_props54.gd joins them.
+const WELDED:=["crystal_vein","iron_ore","aether_geode","stone_outcrop_a","stone_outcrop_b","stone_outcrop_c"]
+static func _weld(model:Node3D,key:String)->void:
+	var path:="res://assets/props/%s.res"%key
+	if not ResourceLoader.exists(path):return
+	if not scene_cache.has(path):scene_cache[path]=load(path)
+	for child in model.get_children():
+		model.remove_child(child);child.free()
+	var whole:=MeshInstance3D.new()
+	whole.name="Mineral"
+	whole.mesh=scene_cache[path]
+	model.add_child(whole)
+	# Mining counts these down; FortDeposits swaps the mesh to match.
+	for i in 6:
+		var chunk:=Node3D.new()
+		chunk.name="HarvestChunk_%d"%i
+		model.add_child(chunk)
 
 static func asset(key: String) -> Node3D:
 	if exporting: return null
@@ -29,6 +51,7 @@ static func asset(key: String) -> Node3D:
 	if not ResourceLoader.exists(path): return null
 	if not scene_cache.has(path):scene_cache[path]=load(path)
 	var model:Node3D=(scene_cache[path] as PackedScene).instantiate()
+	if key in WELDED:_weld(model,key)
 	FortSolids.attach(model,original)
 	if key.begins_with("kiln_"):
 		if not kiln_paint:
@@ -38,6 +61,7 @@ static func asset(key: String) -> Node3D:
 			kiln_buildings.set_shader_parameter("building",1.)
 			kiln_windows=kiln_paint.duplicate()
 			kiln_windows.set_shader_parameter("building",2.)
+			kiln_foe=kiln_paint.duplicate()
 			kiln_windup=kiln_paint.duplicate()
 			kiln_windup.set_shader_parameter("windup",1.)
 		var building:=key.trim_prefix("kiln_") in ["stockpile","tent","hearth","wall","window","roof","workshop","watch","stone_wall","stone_window"]
@@ -428,6 +452,21 @@ static func make_enemy(kind: String) -> Node3D:
 		root.add_child(Visuals.sphere(0.33,Color("#df854b"),Vector3(0,1.0,-0.45)))
 	return root
 
+## The first swing is always "Attack". After that a raider never throws the same one twice running.
+static func _attack_clip(root:Node3D,anim:AnimationPlayer)->String:
+	var clips:Array=root.get_meta("attack_clips",[])
+	if clips.is_empty():
+		for name in ["Attack","Attack_B","Attack_C"]:
+			if anim.has_animation(name):clips.append(name)
+		root.set_meta("attack_clips",clips)
+		root.set_meta("attack_last",0)
+		return "Attack"
+	if clips.size()==1:return "Attack"
+	var last:int=root.get_meta("attack_last")
+	last=(last+1+randi()%(clips.size()-1))%clips.size()
+	root.set_meta("attack_last",last)
+	return clips[last]
+
 static func animate_enemy(root: Node3D, time: float, attacking: bool, moving: bool) -> void:
 	if not root.has_meta("animation_cache"):root.set_meta("animation_cache",FortPlayer.find_animation(root))
 	var anim:AnimationPlayer = root.get_meta("animation_cache")
@@ -435,8 +474,9 @@ static func animate_enemy(root: Node3D, time: float, attacking: bool, moving: bo
 		var was_attacking: bool = root.get_meta("attacking", false)
 		root.set_meta("attacking", attacking)
 		if attacking and not was_attacking and anim.has_animation("Attack"):
-			anim.play("Attack", 0.08)
-		if anim.current_animation in ["Attack", "Hit"] and anim.is_playing(): return
+			anim.play(_attack_clip(root,anim), 0.08)
+		var current:=str(anim.current_animation)
+		if (current=="Hit" or current.begins_with("Attack")) and anim.is_playing(): return
 		var clip := "Walk" if moving else "Idle"
 		if anim.has_animation(clip):
 			if clip != "Attack": anim.get_animation(clip).loop_mode = Animation.LOOP_LINEAR

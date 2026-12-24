@@ -173,6 +173,33 @@ def hound():
     return s,bones
 
 def loop(n,values):return [(round(i*n/(len(values)-1)),v) for i,v in enumerate(values)]
+def track(*rows):return [(f,tuple(v)) for f,*v in rows]
+def falls(an,back=86,face=85,low=.17,nose=.17,hold=(),spin=True):
+    """Three ways down: thrown on the back, pitched on the face, spun off the feet.
+    back/face: how far the body turns. low/nose: height the hips come to rest at. hold: arms that keep hold of something."""
+    lift=an.arm.data.bones['root'].head_local.z
+    limp={}
+    for d,k in [('L',1),('R',-1)]:
+        g=.1 if d in hold else 1
+        limp['arm'+d]=track((0,0,0,0),(6,-70*g,k*30*g,0),(15,-120*g,k*52*g,0),(22,-112*g,k*58*g,0))
+        limp['hip'+d]=track((0,0,0,0),(8,-38,0,0),(16,-14-8*k,0,k*7),(22,-5-7*k,0,k*9))
+        limp['leg'+d]=track((0,0,0,0),(8,34,0,0),(16,22+12*k,0,0),(22,9+13*k,0,0))
+    head={'mask':track((0,0,0,0),(5,-24,0,0),(14,12,0,14),(17,-9,0,17),(22,0,0,18))}
+    an.clip('Death',22,{'root':track((0,0,0,0),(6,-24,15,0),(14,-back-2,10,12),(17,5-back,8,14),(22,-back,7,14)),**head,**limp},False,
+            {'root':track((0,0,0,0),(6,0,.16,.05),(14,0,.40,low+.01-lift),(17,0,.42,low+.04-lift),(22,0,.42,low-lift))})
+    front={k:[(f,(-a*.5,b,c)) for f,(a,b,c) in v] for k,v in limp.items() if not k.startswith('arm')}
+    # Hands go out to break the fall and end up flat on the ground beside the mask.
+    for d,k in [('L',1),('R',-1)]:
+        g=.35 if d in hold else 1
+        front['arm'+d]=track((0,0,0,0),(6,-52*g,k*20*g,0),(12,-96*g,k*24*g,0),(17,-face*.62*g-54*g,k*34*g,0),(24,-face*.62*g-46*g,k*38*g,0))
+    an.clip('Death_B',24,{'root':track((0,0,0,0),(5,14,0,0),(9,20,-7,0),(17,face+1,-6,-9),(20,face-5,-5,-11),(24,face,-5,-12)),
+            'mask':track((0,0,0,0),(8,26,0,0),(17,-24,0,-20),(24,-14,0,-28)),**front},False,
+            {'root':track((0,0,0,0),(5,0,-.05,-.03),(9,0,-.13,-.36*lift),(17,0,-.42,nose+.02-lift),(20,0,-.44,nose+.045-lift),(24,0,-.44,nose-lift))})
+    if spin:
+        an.clip('Death_C',24,{'root':track((0,0,0,0),(5,-18,0,58),(10,-38,22,150),(17,2-back,16,232),(20,8-back,12,240),(24,2-back,12,242)),**head,
+            **{k:[(f,(a*.8,b*1.4,c)) for f,(a,b,c) in v] for k,v in limp.items()}},False,
+            {'root':track((0,0,0,0),(5,0,.12,.17),(10,0,.30,.10),(17,0,.46,low+.01-lift),(20,0,.48,low+.04-lift),(24,0,.48,low-lift))})
+
 def animate(arm,role):
     h=role=='emberrunner';b=role=='brute';p=role=='sapper'
     an=Animator(arm)
@@ -214,7 +241,38 @@ def animate(arm,role):
         a['tail0']=[(0,(0,0,0)),(5,(21,0,0)),(8,(-24,0,0)),(19,(0,0,0))]
     an.clip('Attack',19,a,False,{'root':[(0,(0,0,0)),(5,(0,.086,-.085)),(8,(0,-.207,.024)),(12,(0,-.135,0)),(19,(0,0,0))]})
     an.clip('Hit',7,{'mantle':[(0,(0,0,0)),(2,(-19,7,-10)),(7,(0,0,0))]},False)
-    an.clip('Death',22,{'root':[(0,(0,0,0)),(6,(-24,15,0)),(15,(-81,12,15)),(22,(-86,5,15))]},False,{'root':[(0,(0,0,0)),(15,(0,.39,-.32)),(22,(0,.4,-.29))]})
+    if h:hound_extras(an);return
+    if not p:
+        # The other fist, thrown across from the opposite shoulder.
+        an.clip('Attack_B',19,{'mantle':track((0,0,0,0),(5,-12,-4,34),(8,22,0,-30),(12,16,0,-22),(19,0,0,0)),'mask':track((0,0,0,0),(5,-6,10,-24),(8,4,0,22),(19,0,0,0)),
+            'armR':track((0,0,0,0),(5,-34,-52,20),(8,-78,-6,-16),(12,-56,4,-18),(19,0,0,0)),'lowR':track((0,0,0,0),(5,-58,0,0),(8,16,0,0),(12,10,0,0),(19,0,0,0)),
+            'armL':track((0,0,0,0),(5,-30,-14,0),(8,34,0,0),(19,0,0,0)),'hipL':track((0,0,0,0),(5,-16,0,0),(8,16,0,0),(19,0,0,0)),'hipR':track((0,0,0,0),(8,-20,0,0),(19,0,0,0))},False,
+            {'root':track((0,0,0,0),(5,0,.07,-.05),(8,0,-.20,-.03),(12,0,-.14,0),(19,0,0,0))})
+        # Up on the toes, then both fists straight down.
+        an.clip('Attack_C',19,{'mantle':track((0,0,0,0),(5,-28,0,0),(8,38,0,0),(12,30,0,0),(19,0,0,0)),'mask':track((0,0,0,0),(5,14,0,0),(8,-26,0,0),(19,0,0,0)),
+            **{'arm'+d:track((0,0,0,0),(5,-150,k*16,0),(8,-70,-k*10,0),(12,-38,-k*8,0),(19,0,0,0)) for d,k in (('L',1),('R',-1))},
+            **{'low'+d:track((0,0,0,0),(5,-46,0,0),(8,24,0,0),(12,14,0,0),(19,0,0,0)) for d in 'LR'},
+            **{'hip'+d:track((0,0,0,0),(5,10,0,0),(8,-26,0,0),(12,-20,0,0),(19,0,0,0)) for d in 'LR'},**{'leg'+d:track((0,0,0,0),(5,4,0,0),(8,34,0,0),(12,26,0,0),(19,0,0,0)) for d in 'LR'}},False,
+            {'root':track((0,0,0,0),(5,0,.03,.10 if not b else .05),(8,0,-.13,-.12),(12,0,-.10,-.08),(19,0,0,0))})
+    # Anyone carrying a pot comes to rest on it. The Blackthorn ranks are the same bodies, larger.
+    size=an.arm.data.bones['root'].head_local.z/(.726 if b else .55 if p else .583)
+    falls(an,**({'back':80,'low':.88*size,'face':58,'nose':.60*size,'spin':False} if b else {'back':78,'low':.52*size,'face':62,'nose':.44*size} if p else {'low':.24*size,'face':60,'nose':.40*size}))
+
+def hound_extras(an):
+    lift=an.arm.data.bones['root'].head_local.z
+    # Snaps sideways instead of pouncing.
+    an.clip('Attack_B',19,{'mantle':track((0,0,0,0),(5,-10,0,24),(8,8,0,-26),(12,4,0,-18),(19,0,0,0)),'mask':track((0,0,0,0),(5,-20,-30,34),(8,10,26,-38),(12,4,16,-24),(19,0,0,0)),
+        'root':track((0,0,0,0),(5,0,0,8),(8,0,0,-9),(19,0,0,0)),'upFL':track((0,0,0,0),(5,14,0,0),(8,-30,0,0),(19,0,0,0)),'upFR':track((0,0,0,0),(5,24,0,0),(8,-12,0,0),(19,0,0,0)),
+        'tail0':track((0,0,0,0),(5,10,0,-34),(9,0,0,38),(19,0,0,0))},False,{'root':track((0,0,0,0),(5,.05,.08,-.06),(8,-.04,-.20,-.02),(12,-.03,-.13,0),(19,0,0,0))})
+    curl=lambda g:{**{n+e+s:track((0,0,0,0),(6,a*g,0,0),(15,b*g,0,0),(22,b*g*.9,0,0)) for e in 'FB' for s in 'LR' for n,a,b in [('up',-24 if e=='F' else 24,38 if e=='F' else -34),('leg',20,-46 if e=='F' else 44)]},
+        'tail0':track((0,0,0,0),(8,40,0,0),(16,-16,0,20),(22,-24,0,24)),'tail1':track((0,0,0,0),(9,30,0,0),(17,-20,0,22),(22,-18,0,26))}
+    # Bowled over sideways, or its forelegs go and it ploughs in on its chin.
+    an.clip('Death',22,{'root':track((0,0,0,0),(5,-16,20,0),(13,-6,98,10),(16,-4,84,12),(22,-4,91,12)),'mask':track((0,0,0,0),(6,-26,0,0),(15,14,0,18),(22,8,0,22)),**curl(1)},False,
+        {'root':track((0,0,0,0),(5,-.04,.10,.16),(13,-.16,.22,.25-lift),(16,-.18,.24,.29-lift),(22,-.18,.24,.25-lift))})
+    an.clip('Death_B',24,{'root':track((0,0,0,0),(5,20,0,0),(11,15,-10,8),(18,8,-86,26),(21,8,-76,28),(24,8,-82,28)),'mask':track((0,0,0,0),(5,-30,0,0),(11,-8,0,-10),(24,4,0,-26)),**curl(-.8)},False,
+        {'root':track((0,0,0,0),(5,0,-.12,-.10),(11,0,-.46,-.15),(18,.08,-.66,.27-lift),(21,.09,-.67,.31-lift),(24,.09,-.67,.27-lift))})
+    an.clip('Death_C',24,{'root':track((0,0,0,0),(5,-44,0,10),(10,-150,20,30),(17,-184,16,44),(20,-176,10,46),(24,-181,10,46)),'mask':track((0,0,0,0),(8,-30,0,0),(17,20,0,10),(24,12,0,14)),**curl(1.1)},False,
+        {'root':track((0,0,0,0),(5,0,.12,.26),(10,0,.30,.24),(17,0,.46,.30-lift),(20,0,.47,.34-lift),(24,0,.47,.30-lift))})
 def build(role):
     rigkit.reset()
     s,bones=hound() if role=='emberrunner' else biped(role)

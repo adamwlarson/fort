@@ -85,6 +85,8 @@ var toast_time := 0.0
 var clock := 0.0
 var cooldowns: Dictionary = {}
 var delayed_hits: Array[Dictionary] = []
+## Bodies still lying where they fell, oldest first.
+var fallen:Array=[]
 var fx_frame:=-1
 var fx_count:=0
 var fx_numbers:=0
@@ -195,6 +197,7 @@ func _finish_world()->void:
 	FortGround.ensure(self)
 	vaults.setup()
 	kingdom.setup(self)
+	FortGraphics.apply(get_viewport(),self)
 	show_toast("Hold E to gather   ·   B to build   ·   O for Home   ·   Y for Kingdom",7)
 
 func _exit_tree() -> void:
@@ -292,6 +295,7 @@ func receive(method:String,args:Array) -> void:
 	if method=="recv_vault":vaults.receive(args[0]);return
 	if method=="recv_vault_step":vaults.dodge(args[0]);return
 	if method=="recv_vault_hit":vaults.theatre.flash.callv(args);return
+	if method=="recv_strike":FortStrike.landed.callv([self]+args);return
 	if method=="recv_smith":smith.receive(args[0]);return
 	if method=="recv_revelry":home.social.event.callv(args);return
 	if method in ["recv_fittings","recv_harvest","recv_party"]:
@@ -571,6 +575,7 @@ func _process(delta:float) -> void:
 	lap=_lap("scene",lap)
 	_animate_enemies(delta)
 	raiders.visual_tick()
+	FortStrike.tick(self)
 	if ended or not multiplayer.is_server():crowd.draw()
 	lap=_lap("animate",lap)
 	if ended:return
@@ -598,7 +603,7 @@ func _process(delta:float) -> void:
 	for hit in delayed_hits.duplicate():
 		if clock>=hit.when:
 			delayed_hits.erase(hit)
-			_resolve_hit(hit.id,hit.direction,hit.get("weapon","Axe"))
+			_resolve_hit(hit.id,hit.direction,hit.get("weapon","Axe"),int(hit.get("step",0)))
 	if phase_time<=0 and not vaults.running():_advance_phase()
 	if ended:
 		crowd.draw();return
@@ -764,8 +769,9 @@ func server_action(id:int,kind:String,data:Dictionary) -> void:
 			var weapon_data:Dictionary=GameData.WEAPONS[p.weapon]
 			if p.mounted_ballista>=0 or not _allow(id,"attack",float(weapon_data.cooldown)*FortStats.cooldown_multiplier(p)*.97):return
 			dir=dir.normalized() if GameData.ranged(p.weapon) else Vector3(dir.x,0,dir.z).normalized()
-			broadcast("recv_action",[id,"attack",p.position+dir])
-			delayed_hits.append({"id":id,"direction":dir,"when":clock+weapon_data.windup,"weapon":p.weapon})
+			var step:=FortStrike.advance(p,clock,float(weapon_data.cooldown)*FortStats.cooldown_multiplier(p))
+			broadcast("recv_action",[id,"attack",p.position+dir,step])
+			delayed_hits.append({"id":id,"direction":dir,"when":clock+FortStrike.windup(p.weapon,step),"weapon":p.weapon,"step":step})
 		"craft_weapon":_craft_weapon(id,str(data.get("weapon","")))
 		"upgrade_weapon":_upgrade_weapon(id,str(data.get("weapon","")),int(data.get("level",0)))
 		"equip_weapon":_equip_weapon(id,str(data.get("weapon","")))
@@ -1059,10 +1065,10 @@ func credit_crystals(amount:int)->void:
 	workshop_level=maxi(workshop_level,level)
 
 const RIDE_WORK_TURN:=-0.8
-func recv_action(id:int,kind:String,target:=Vector3.INF)->void:
+func recv_action(id:int,kind:String,target:=Vector3.INF,step:=0)->void:
 	if not players.has(id):return
 	var p:FortPlayer=players[id]
-	p.play_action(kind)
+	p.play_action(kind,step)
 	if kind=="attack":sound.voice(p,"attack",.2)
 	elif kind=="ability":sound.voice(p,"ability")
 	if target.is_finite():
@@ -1073,20 +1079,21 @@ func recv_action(id:int,kind:String,target:=Vector3.INF)->void:
 			if FortMounts.riding(p.travel_mode) and kind=="gather":p.visual_root.rotation.y+=RIDE_WORK_TURN
 			p.target_yaw=p.visual_root.rotation.y
 	if kind=="attack" and not GameData.ranged(p.weapon):
-		sound.play_at("swing",p.position+Vector3.UP,-7)
-		var front:=Vector3(sin(p.visual_root.rotation.y),0,cos(p.visual_root.rotation.y))
-		_ring(p.position+front*1.0+Vector3.UP*0.8,Color("#f7d394"),1.35,0.25)
+		var power:=FortStrike.power(p.weapon,step)
+		sound.play_at("swing",p.position+Vector3.UP,[-7.,-7.,-4.5,-5.][power],[1.,1.+.07*step,.82,.74][power])
 
-func _resolve_hit(id:int,direction:Vector3,weapon_kind:="Axe")->void:
+func _resolve_hit(id:int,direction:Vector3,weapon_kind:="Axe",step:=0)->void:
 	if not players.has(id) or players[id].health<=0:return
 	var p:FortPlayer=players[id]
 	if vaults.inside(id):
-		vaults.strike(p,direction,weapon_kind);return
+		vaults.strike(p,direction,weapon_kind,false,step);return
 	if GameData.ranged(weapon_kind):
 		_fire_crossbow(p,direction,weapon_kind)
 		return
 	var weapon_data:Dictionary=GameData.WEAPONS[weapon_kind]
-	var hits:=0
+	var struck:=[]
+	var last_blow:=FortStrike.finisher(weapon_kind,step)
+	var limit:=int(weapon_data.get("targets",5 if weapon_kind=="Hammer" else 3))+(int(FortStrike.FINISHER.targets) if last_blow else 0)
 	for enemy_id in enemies.keys():
 		var e:Dictionary=enemies[enemy_id]
 		var offset:Vector3=e.node.position-p.position
@@ -1098,10 +1105,14 @@ func _resolve_hit(id:int,direction:Vector3,weapon_kind:="Axe")->void:
 			if weapon_kind=="Hammer" and "Embermaul" in p.relics:damage+=28;e.stun=maxf(e.stun,1.5)
 			if weapon_kind in ["Hammer","Greatmaul","Warpick","Runeblade"]:e.stun=maxf(e.stun,.2 if e.kind=="Colossus" else .75)
 			if weapon_kind=="Warpick" and e.kind=="Shieldguard":damage*=1.5
-			_damage_enemy(int(enemy_id),damage*p.weapon_power(weapon_kind),direction*float(weapon_data.get("knockback",3.0 if weapon_kind=="Hammer" else .45)))
-			hits+=1
-			if hits>=int(weapon_data.get("targets",5 if weapon_kind=="Hammer" else 3)):break
-	if hits>0:vaults.heal_on_hit(p)
+			var push:=float(weapon_data.get("knockback",3.0 if weapon_kind=="Hammer" else .45))
+			if last_blow:damage*=FortStrike.FINISHER.damage;push*=FortStrike.FINISHER.knockback
+			_damage_enemy(int(enemy_id),damage*p.weapon_power(weapon_kind),direction*push)
+			struck.append(int(enemy_id))
+			if struck.size()>=limit:break
+	if not struck.is_empty():
+		vaults.heal_on_hit(p)
+		broadcast("recv_strike",[id,struck,FortStrike.power(weapon_kind,step)])
 	if weapon_kind in ["Hammer","Greatmaul"]:broadcast("recv_fx",[p.position+direction*1.8,Color("#d4b47c"),"","hammer"])
 
 func _fire_crossbow(p:FortPlayer,direction:Vector3,kind:="Crossbow")->void:
@@ -1494,9 +1505,12 @@ func _spawn_enemy(requested_kind:="",requested_angle:=INF,elite:="")->bool:
 	# One of a horde is frail; a champion is as tough as it ever was.
 	if FortElites.KINDS.has(elite):hp*=float(FortElites.KINDS[elite].hp)
 	else:hp*=FortBalance.toughness(wave)
+	var mass:=director.mass() if elite=="" and kind!="Colossus" else 1.0
+	hp*=mass
 	# A clean axe swing defeats one common raider on the introductory night.
 	if director.opening and director.active and kind=="Raider" and elite=="":hp=32.0
 	broadcast("recv_enemy",[id,kind,pos,float(hp),-1,elite])
+	if mass>1.0 and enemies.has(id):enemies[id].mass=mass
 	return true
 
 func raid_cap()->int:
@@ -1790,13 +1804,16 @@ func _animate_enemies(delta:float)->void:
 	var large_raid:=enemies.size()>=48
 	if kiln.running:
 		kiln.used=0
+		kiln.nightfall(FortVista.darkness(),crowd.groups)
 		for hero in players.values():
 			if hero.is_on_floor() or absf(hero.position.y-FortCastle.BASE)<.075:kiln.contact(hero.position,.95)
 	for id in enemies:
 		var e:Dictionary=enemies[id]
 		var body:Node3D=e.node
 		if e.has("clay") and e.stride==1 and eye.distance_squared_to(body.position)<400:
-			kiln.contact(body.position,1.33 if e.kind=="Brute" else .86)
+			if body.position.y-FortCastle.BASE>2.5 and e.kind in FortStrike.FLYING:
+				kiln.contact(Vector3(body.position.x,FortGround.height(body.position.x,body.position.z),body.position.z),1.05)
+			else:kiln.contact(body.position,1.33 if e.kind=="Brute" else .86)
 		if remote:
 			var pos:=body.position
 			var target:Vector3=e.target
@@ -1828,7 +1845,7 @@ func _animate_enemies(delta:float)->void:
 			# actor was shared. Resume at its actual phase and refresh cues now.
 			if was_shared:stride=1;e.pose_at=0.
 		# Skeletons are moved by hand: every frame up close, less often far off, not at all unseen.
-		if stride>0 and (frame+int(id))%stride==0:(e.anim as AnimationPlayer).advance(delta*stride)
+		if stride>0 and (frame+int(id))%stride==0 and clock>=float(e.get("hold",0.)):(e.anim as AnimationPlayer).advance(delta*stride)
 		# A rigged model only needs telling when what it is doing changes; a few times a second
 		# is enough to notice a finished swing. Hundreds of raiders make every frame count.
 		if pose==2 and e.pose!=2 and e.kind in ["Raider","EmberRunner"] and clock>=float(get_meta("foot_plant",0.0)):
@@ -1903,7 +1920,7 @@ func _damage_enemy(id:int,damage:float,knockback:=Vector3.ZERO,source:="player_d
 			if not e.get("fauna",false):roads.credit("guard",1)
 			if e.get("elite","")!="":FortElites.reward(self,e)
 		if int(e.get("camp",-1))<0 and not FortEncounters.is_wild(int(e.get("camp",-1))):director.record("killed",1)
-		broadcast("recv_enemy_dead",[id])
+		broadcast("recv_enemy_dead",[id,e.impulse])
 		if boss:expedition.boss_killed()
 
 func recv_enemy_hit(id:int,hp:float,amount:float)->void:
@@ -1925,7 +1942,7 @@ func recv_enemy_hit(id:int,hp:float,amount:float)->void:
 	tween.tween_property(visual,"scale",original*Vector3(1.12,0.88,1.12),0.07)
 	tween.tween_property(visual,"scale",original,0.10)
 
-func recv_enemy_dead(id:int)->void:
+func recv_enemy_dead(id:int,push:=Vector3.ZERO)->void:
 	if not enemies.has(id):return
 	if enemies[id].has("legion"):encounters.legion.art.cancel(id)
 	var body:Node3D=enemies[id].node
@@ -1935,17 +1952,16 @@ func recv_enemy_dead(id:int)->void:
 	kiln.break_mask(self,enemies[id])
 	# The fallen are no longer stepped by hand; let the engine finish the death clip.
 	if anim:anim.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
-	if anim and anim.has_animation("Death"):anim.play("Death",0.08)
+	if anim and anim.has_animation("Death"):anim.play(FortStrike.death(anim,body.global_basis.z,push,id),0.08)
 	var big:bool=enemies[id].kind in ["Brute","Chieftain","Colossus","Stonebear","Emberdrake","Frostwyrm"]
 	if enemies[id].get("fauna",false):sound.play_at(str(FortWildlife.SPECIES[enemies[id].kind].call),body.position+Vector3.UP*.5,-3.0,float(FortWildlife.SPECIES[enemies[id].kind].pitch)*.8)
 	else:sound.play_at("brute_roar" if big else "enemy_die",body.position+Vector3.UP,-5.0,.7 if big else 1.0)
+	var gone:Dictionary=enemies[id]
 	enemies.erase(id)
 	body.set_physics_process(false)
 	if body is CollisionObject3D:body.collision_layer=0
-	var tween:=create_tween().set_parallel()
-	if not anim:tween.tween_property(body,"rotation:z",1.5,0.30)
-	tween.tween_property(body,"scale",Vector3.ONE*0.03,0.35).set_delay(0.8)
-	tween.chain().tween_callback(body.queue_free)
+	if not anim:body.create_tween().tween_property(body,"rotation:z",1.5,0.30)
+	FortStrike.fall(self,gone,push)
 
 func _damage_defense(id:int,amount:float)->void:
 	if not defenses.has(id):return
@@ -1986,6 +2002,7 @@ func recv_health(id:int,value:float,down:float)->void:
 	var p:FortPlayer=players[id]
 	if value<p.health and p.is_local_player():
 		hud.damage.color.a=.07 if reduced_flash else .28
+		p.jolt(clampf((p.health-value)/46.,.16,.62))
 		sound.play("hit",-12)
 	if value<=0 and p.health>0:sound.voice(p,"down")
 	elif value<p.health-4:sound.voice(p,"hurt",.55)
@@ -2028,7 +2045,9 @@ func recv_fx(pos:Vector3,color:Color,message:String,sfx:String,end:=Vector3.INF)
 		FortEncounters.fx(self,pos,end,color,message,sfx);return
 	if sfx=="mend":sound.play_at("heal",pos,-9.0);FortBattlements.mend_fx(self,pos,end);return
 	if sfx=="boss_slam":sound.play_at("slam",pos,3.0,.8,140.0)
-	if sfx in ["enemy_shell","bomb_drop","blast","fuse","boss_slam"]:FortRaidcraft.fx(self,pos,end,sfx);return
+	if sfx=="blast":FortStrike.quake(self,pos,.75,19.)
+	elif sfx=="hammer":FortStrike.quake(self,pos,.5,8.)
+	if sfx in ["enemy_shell","enemy_arrow","bomb_drop","blast","fuse","boss_slam"]:FortRaidcraft.fx(self,pos,end,sfx);return
 	var cue:=sfx
 	if message.begins_with("HEARTH TIER"):cue="hearth_up"
 	elif message=="CREW TREASURE":cue="chest"
@@ -2123,6 +2142,7 @@ func toggle_pause()->void:
 	if hud.merchant.visible:hud.merchant.close_panel();return
 	if hud.cook.visible:hud.cook.close_panel();return
 	if hud.controls.visible:hud.controls.close_panel();return
+	if hud.graphics.visible:hud.graphics.close_panel();return
 	if get_parent().save_menu.panel.visible:get_parent().save_menu.close_panel();return
 	if castle.menu.panel.visible:castle.menu.close_panel();return
 	if hud.upgrade_menu.visible: hud.upgrade_menu.close_panel();return

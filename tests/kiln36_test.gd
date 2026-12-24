@@ -84,7 +84,7 @@ func run()->void:
 		check(e.has("clay") and e.clay.material_override==FortArt.kiln_windup and e.smoke.size()==2,"Brute windup, two stacks and client materials")
 		e.attack=.81
 		w._animate_enemies(.016)
-		check(e.clay.material_override==FortArt.kiln_paint,"contact clears cue")
+		check(e.clay.material_override==FortArt.kiln_foe,"contact clears cue")
 		w.recv_enemy_dead(64593)
 		await create_timer(1.35).timeout
 		check(w.kiln.bursts==0,"porcelain particles released")

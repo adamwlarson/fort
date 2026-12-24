@@ -233,9 +233,10 @@ class Animator:
         total = carried.inverted() @ (world_q @ self.neutral.get(bone, Quaternion())) @ carried
         return rest.inverted() @ total @ rest
 
-    def clip(self, name, length, keys, loop=True, moves=None):
+    def clip(self, name, length, keys, loop=True, moves=None, scales=None):
         """keys: {bone: [(frame, (x,y,z) degrees), ...]}; moves: {bone: [(frame,(dx,dy,dz))]} in armature axes.
-        Unlisted bones hold their neutral pose. Frames are 0..length; loops repeat the first key."""
+        Unlisted bones hold their neutral pose. Frames are 0..length; loops repeat the first key.
+        scales: {bone: [(frame, factor)]} switches a part's size without blending, to put it away."""
         arm = self.arm
         self.specs[name] = (length, keys, loop, moves)
         action = bpy.data.actions.new(name)
@@ -266,6 +267,16 @@ class Animator:
                 point.interpolation = 'BEZIER'
                 point.handle_left_type = point.handle_right_type = 'AUTO_CLAMPED'
             fcurve.update()
+        for bone, track in (scales or {}).items():
+            pb = arm.pose.bones[bone]
+            for frame, factor in track:
+                pb.scale = (factor,) * 3
+                pb.keyframe_insert("scale", frame=1 + frame)
+            pb.scale = (1, 1, 1)
+        for fcurve in _fcurves(action):
+            if fcurve.data_path.endswith('scale'):
+                for point in fcurve.keyframe_points:
+                    point.interpolation = 'CONSTANT'
         track = arm.animation_data.nla_tracks.new()
         track.name = name
         strip = track.strips.new(name, 1, action)

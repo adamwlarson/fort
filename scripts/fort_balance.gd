@@ -18,10 +18,30 @@ const DAMAGE_GROWTH := .03
 static func toughness(night:int)->float:return RAIDER_HP*(1.0+HP_GROWTH*maxi(0,night-1))
 static func bite(night:int)->float:return RAIDER_DAMAGE*(1.0+DAMAGE_GROWTH*maxi(0,night-1))
 ## The most raiders alive at once: the usual ceiling, and the ceiling against a very strong fort.
-const ACTIVE_LIMIT := 100*HORDE
-const SURGE_LIMIT := 140*HORDE
+## Fort 54 brought both down from 500 and 700, which even fast machines could not draw smoothly.
+const ACTIVE_LIMIT := 60*HORDE
+const SURGE_LIMIT := 80*HORDE
 
+## The introductory night: two towers' worth of stock for everyone, and extra dwarves add bodies
+## more slowly than they do later.
+static func opening(crew:int)->int:
+	var helpers:=clampi(crew,1,GameData.MAX_PLAYERS)-1
+	return 1470+375*helpers+60*helpers*helpers
+
+## Fort 54: night two used to be three to five times night one, and the first crews to try it
+## were overrun at once. It is now SECOND_NIGHT times night one, and nights two to SETTLED climb
+## by an even step each time until they meet the full curve. From SETTLED on nothing changed.
+const SECOND_NIGHT:=1.8
+const SETTLED:=5
 static func budget(night:int,hearth:int,crew:int)->int:
+	if night>=SETTLED:return full_budget(night,hearth,crew)
+	var first:=opening(crew)*(1+.1*(clampi(hearth,1,GameData.MAX_HEARTH)-1))
+	if night<=1:return roundi(first)
+	var second:=first*SECOND_NIGHT
+	var settled:=float(full_budget(SETTLED,hearth,crew))
+	return roundi(second*pow(settled/second,float(night-2)/(SETTLED-2)))
+
+static func full_budget(night:int,hearth:int,crew:int)->int:
 	var n:=mini(29,maxi(0,night-1))
 	return roundi((70+18*n+4*n*n+maxi(0,night-30)*80)*10*CREW[clampi(crew,1,GameData.MAX_PLAYERS)-1]*(1+.1*(clampi(hearth,1,GameData.MAX_HEARTH)-1)))*HORDE
 
@@ -48,7 +68,18 @@ static func pressure(fort_strength:float,hearth:int)->float:
 
 static func active_cap(night:int,crew:int)->int:
 	crew=clampi(crew,1,GameData.MAX_PLAYERS)
-	return mini(ACTIVE_LIMIT,roundi(22+(crew-1)*12+maxi(0,night-1)*(3+crew*.5))*HORDE)
+	return mini(ACTIVE_LIMIT,_crowd(night,crew))
+
+static func _crowd(night:int,crew:int)->int:
+	return mini(100*HORDE,roundi(22+(crew-1)*12+maxi(0,night-1)*(3+crew*.5))*HORDE)
+
+## Where the smaller ceiling holds a late raid back, each raider counts for more instead: this
+## much more health, bite and threat than one of the old, larger crowd.
+static func mass(night:int,crew:int,power:=1.0)->float:
+	if night<SETTLED:return 1.0
+	crew=clampi(crew,1,GameData.MAX_PLAYERS)
+	var surge:=1.0+(power-1.0)*.4
+	return maxf(1.0,minf(140.0*HORDE,_crowd(night,crew)*surge)/minf(SURGE_LIMIT,active_cap(night,crew)*surge))
 
 static func fronts(night:int,crew:int)->int:
 	return mini(4,clampi(crew,1,4)+(1 if crew==1 and night>=6 else 0))
@@ -58,7 +89,8 @@ static func category(kind:String)->String:
 
 static func special_cap(kind:String,night:int,crew:int)->int:
 	match category(kind):
-		"Briarhart":return mini(5,crew+1)
+		# One to learn from on the night they first appear.
+		"Briarhart":return 1 if night<=2 else mini(5,crew+1)
 		"Gloamwing":return mini(3,crew)
 		"Hexer":return crew*HORDE
 		"Shieldguard":return (crew+2)*HORDE

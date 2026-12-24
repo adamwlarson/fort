@@ -19,7 +19,7 @@ func run()->void:
 	var w:FortWorld=main.world;var p:FortPlayer=w.local_player();w.set_process(false);p.set_physics_process(false)
 	w.expedition.configure(909)
 	w.shared={"wood":5000,"stone":5000,"crystal":5000,"iron":5000,"aether":5000}
-	for key in ["pet_badger","pet_mole","pet_sprite","shieldguard","prowler","hexer","colossus"]:
+	for key in ["pet_badger","pet_mole","pet_sprite","kiln_shieldguard","kiln_prowler","kiln_hexer","colossus"]:
 		var art:=FortArt.asset(key);var animation:=FortPlayer.find_animation(art)
 		check(animation!=null and animation.has_animation("Walk") and animation.has_animation("Attack"),key+" has authored Blender animation clips");art.free()
 	var original_seed:=w.expedition.seed_value;var order:=w.expedition.order.duplicate()

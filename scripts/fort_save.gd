@@ -41,7 +41,7 @@ static func capture(w:FortWorld)->Dictionary:
 	for id in w.enemies:
 		data.enemies[id]=clean(w.enemies[id]);data.enemies[id]["position"]=w.enemies[id].node.position
 		# References inside effect lists otherwise become null entries on disk.
-		for field in ["meshes","smoke","flash_until"]:data.enemies[id].erase(field)
+		for field in ["meshes","smoke","flash_until","hold"]:data.enemies[id].erase(field)
 	for id in w.defenses:
 		var d:Dictionary=w.defenses[id];data.defenses[id]=clean(d)
 		data.defenses[id]["position"]=d.node.position;data.defenses[id]["rotation"]=d.node.rotation.y
@@ -259,7 +259,7 @@ static func restore(w:FortWorld,data:Dictionary)->void:
 		var e:Dictionary=w.enemies[id];elite_speed=float(e.speed)
 		# Older slots can contain cached render lists from before a hit.
 		var runtime:Dictionary=saved.duplicate()
-		for field in ["meshes","smoke","flash_until"]:runtime.erase(field)
+		for field in ["meshes","smoke","flash_until","hold"]:runtime.erase(field)
 		e.merge(runtime,true);e.speed=elite_speed
 		# Resume ongoing enemies, but re-telegraph attacks instead of invisible saved projectiles.
 		for k in ["windup","slam_at","strike_at","dive_at","fuse_at"]:e[k]=0.0

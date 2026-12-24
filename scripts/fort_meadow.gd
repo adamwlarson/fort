@@ -77,9 +77,9 @@ func _biome(stop:int)->void:
 
 func install(grove:Node3D)->void:
 	advance(total)
-	FortLandscape.instance_asset(grove,"fern",ferns)
-	FortLandscape.instance_asset(grove,"wildflowers",flowers)
-	FortLandscape.instance_asset(grove,"moss_rock",rubble)
+	FortLandscape.scatter(grove,"fern",ferns)
+	FortLandscape.scatter(grove,"wildflowers",flowers)
+	FortLandscape.scatter(grove,"moss_rock",rubble)
 	var grass:=MeshInstance3D.new()
 	var material:=ShaderMaterial.new();material.shader=preload("res://assets/shaders/meadow_grass.gdshader")
 	grass.mesh=mesh;grass.material_override=material;grove.add_child(grass)

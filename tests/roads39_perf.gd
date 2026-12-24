@@ -30,7 +30,7 @@ func counters()->Array:
 		for light in v.find_children("*","OmniLight3D",true,false):
 			if light.visible and eye.position.distance_to(light.global_position)<light.distance_fade_begin+light.distance_fade_length:lamps+=1
 		for plume in v.find_children("*","CPUParticles3D",true,false):
-			if plume.emitting:smoke+=1
+			if plume.visible:smoke+=1
 	return [residents,lamps,smoke,loaded]
 
 func view(label:String,at:Vector3,look:Vector3,expected:=-1)->void:

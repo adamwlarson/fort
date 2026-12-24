@@ -1,10 +1,13 @@
 class_name FortFire
 extends RefCounted
 const WOOD:=["Barricade","Watchtower","Ballista","Mender","CastleGate"]
-static var flash_material:StandardMaterial3D
-static func hit(e:Dictionary,clock:float)->void:
+static var flash_material:ShaderMaterial
+static func flash()->ShaderMaterial:
 	if not flash_material:
-		flash_material=StandardMaterial3D.new();flash_material.albedo_color=Color(1,.33,.09,.39);flash_material.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA;flash_material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+		flash_material=ShaderMaterial.new();flash_material.shader=preload("res://assets/shaders/hit_flash.gdshader")
+	return flash_material
+static func hit(e:Dictionary,clock:float)->void:
+	flash()
 	e.flash_until=clock+.11
 	if not e.has("meshes"):e.meshes=e.visual.find_children("*","MeshInstance3D",true,false)
 	for mesh in e.meshes:

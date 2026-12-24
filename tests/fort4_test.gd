@@ -90,7 +90,7 @@ func run()->void:
 	w.enemies[902].stun=100
 	for e in w.enemies.values():FortArt.animate_enemy(e.visual,0,false,true)
 	w.hud.hide();await capture("fort4_enemies")
-	for key in ["ashwing","emberrunner"]:
+	for key in ["kiln_ashwing","kiln_emberrunner"]:
 		var model:=FortArt.asset(key);var anim:=FortPlayer.find_animation(model)
 		check(anim!=null,"Blender "+key+" has animation player")
 		for clip in ["Idle","Walk","Attack","Hit","Death"]:check(anim.has_animation(clip),key+" has "+clip)
@@ -100,7 +100,7 @@ func run()->void:
 	main._leave_game();await wait(0.1)
 	main.address_edit.text="127.0.0.1";main._join()
 	check(main.connecting and main.cancel_connection.visible,"connection shows cancellable pending state")
-	main.connection_deadline=0;await wait(0.1)
+	main.connection_deadline=1;await wait(0.1)
 	check(not main.connecting and main.status_label.text.contains("24587"),"timeout resets connection and identifies selected port")
 	main.queue_free();await wait(0.2)
 	print("FORT4_RESULT ","PASS" if failures==0 else "FAIL")

@@ -26,7 +26,7 @@ func run()->void:
 	for anim in animators:anim.play("Axe_Swing");anim.seek(.3,true);anim.pause()
 	await capture("heroes_attack")
 	for model in models:model.hide()
-	var enemies:=["raider","brute","sapper","ashwing","emberrunner","chieftain","sapper7","cinderlobber","bombwing","shieldguard","hexer","colossus","prowler","razorback","direwolf","stonebear","emberdrake","frostwyrm"]
+	var enemies:=["raider","brute","sapper","kiln_ashwing","emberrunner","chieftain","sapper7","kiln_cinderlobber","kiln_bombwing","kiln_shieldguard","kiln_hexer","colossus","kiln_prowler","razorback","direwolf","stonebear","emberdrake","frostwyrm"]
 	for start in range(0,enemies.size(),3):
 		var group:Array=[]
 		for i in range(start,mini(start+3,enemies.size())):

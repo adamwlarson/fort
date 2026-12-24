@@ -109,7 +109,10 @@ def raider(name):
     thieves.animate(arm,base)
     publish('kiln_'+name,[arm,model])
 
-for kind in ['vargan','thornshield','thornseer','briarhound']:raider(kind)
+# With names after --, only those raiders are rebuilt and the buildings are left alone.
+chosen=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
+for kind in chosen or ['vargan','thornshield','thornseer','briarhound']:raider(kind)
+if chosen:sys.exit()
 
 # Corner watchtowers are instanced by the game. Keep entrances clear on all four sides.
 def save(s,key):

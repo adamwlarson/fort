@@ -480,7 +480,7 @@ func impact(alive:Array)->void:
 	if deep.active() and s.phase=="trial":s.next=elapsed+(1.54 if s.hard else 2.86)
 	sync()
 
-func strike(p:FortPlayer,direction:Vector3,weapon:String,slam:=false)->void:
+func strike(p:FortPlayer,direction:Vector3,weapon:String,slam:=false,step:=0)->void:
 	if not inside(p.peer_id) or s.phase not in ["trial","boss"] or s.finale:return
 	if s.phase=="trial" and (s.foes.is_empty() or s.foes[0].kind=="rune"):return
 	var specs:Dictionary=GameData.WEAPONS[weapon]
@@ -507,7 +507,10 @@ func strike(p:FortPlayer,direction:Vector3,weapon:String,slam:=false)->void:
 	if ranged:
 		var end:Vector3=B.at(spot,1.4) if selected>=0 else p.position+Vector3.UP+direction*specs.range
 		w.broadcast("recv_fx",[p.position+Vector3.UP,Color("#9eeaff"),"bolt","crossbow",end])
-	if selected>=0:hit(p.peer_id,selected,79. if slam else power*p.weapon_power(weapon),spot)
+	if selected<0:return
+	if not slam and FortStrike.finisher(weapon,step):power*=FortStrike.FINISHER.damage
+	hit(p.peer_id,selected,79. if slam else power*p.weapon_power(weapon),spot)
+	if not ranged:w.broadcast("recv_strike",[p.peer_id,[],3 if slam else FortStrike.power(weapon,step)])
 
 func hit(id:int,index:int,power:float,spot:Vector2)->void:
 	if not inside(id) or s.phase not in ["trial","boss"] or s.finale:return

@@ -58,7 +58,8 @@ func run()->void:
 		var model:=FortArt.asset(key)
 		if model==null:print("MISSING SOLID ASSET ",key);all_solid=false;continue
 		var body:=model.get_node_or_null("SolidGeometry")
-		if body==null:all_solid=false
+		# The retaining wall is built from several boxes instead of one fitted shape.
+		if body==null:all_solid=all_solid and model.has_meta("solid_asset") and model.find_children("*","CollisionShape3D",true,false).size()>=5
 		else:
 			var collision:Shape3D=body.get_child(0).shape
 			if collision is ConcavePolygonShape3D and collision.get_faces().is_empty():all_solid=false

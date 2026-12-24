@@ -16,14 +16,21 @@ static func prepare(resource:Dictionary)->void:
 	# Include the resource kind so differently painted variants never share a bake.
 	var key:=str(model.get_meta("solid_asset"))+"/"+str(resource.kind)
 	var parts:=model.find_children("*","MeshInstance3D",true,false)
-	if not variants.has(key):variants[key]=bake(model,parts)
-	if variants[key].is_empty():return
-	var merged:=MeshInstance3D.new()
-	merged.name="Mineral"
+	var merged:MeshInstance3D
+	if parts.size()==1 and parts[0].mesh.has_meta("stages"):
+		# Welded ahead of time by tests/bake_props54.gd.
+		merged=parts[0]
+		if not variants.has(key):variants[key]=(merged.mesh.get_meta("stages") as Array)+[merged.mesh]
+		parts.clear()
+	else:
+		if not variants.has(key):variants[key]=bake(model,parts)
+		if variants[key].is_empty():return
+		merged=MeshInstance3D.new()
+		merged.name="Mineral"
+		model.add_child(merged)
 	# Beyond two full terrain chunks the deposit is only a few pixels across.
 	merged.visibility_range_end=192.
 	merged.visibility_range_end_margin=12.
-	model.add_child(merged)
 	for part in parts:part.free()
 	resource.deposit=merged
 	resource.deposit_key=key

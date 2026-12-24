@@ -370,6 +370,10 @@ static func build(world:FortWorld)->void:
 		for ci in GRID*GRID:_make_coarse(ci)
 	finish_build(world)
 
+## Swaps the ground shader; its painted parameters carry over.
+static func set_detail(fine_relief:bool)->void:
+	if material:material.shader=load("res://assets/shaders/terrain_ground.gdshader" if fine_relief else "res://assets/shaders/terrain_ground_plain.gdshader")
+
 static func begin_build(world:FortWorld)->void:
 	if is_instance_valid(root):
 		root.get_parent().remove_child(root);root.queue_free()
@@ -380,7 +384,7 @@ static func begin_build(world:FortWorld)->void:
 	detail=_noise(seed_value+37,1.0/26.0,2,false);peaks=_noise(seed_value+41,1.0/420.0,3,true)
 	root=Node3D.new();root.name="MarchTerrain";world.add_child(root);world.move_child(root,0)
 	if not material:
-		material=ShaderMaterial.new();material.shader=load("res://assets/shaders/terrain_ground.gdshader")
+		material=ShaderMaterial.new();set_detail(FortGraphics.level("ground")==1)
 	material.set_shader_parameter("ward_radius",ward)
 	material.set_shader_parameter("water_level",WATER)
 	if not water_material:

@@ -54,6 +54,17 @@ Fort 7 adds `model_frontier7.py`: ten new scenes for the stair-free watchtower, 
 
 The world review also captures Pinewatch Grove, Old Quarry, Moonwell Ruins and an overview. `tests/world_test.gd` walks the actual trails with player input and verifies resource clearance, tree collision lifecycle and raider obstacle avoidance. Vegetation uses shared MultiMesh batches; windblown grass and biome/trail ground shading are Godot shaders, not bitmap textures.
 
+## Fired clay (Fort 54)
+
+Run these with Blender 5.2, for example `blender -b --factory-startup -P art_source/kiln/raidband.py -- hexer prowler`. Each writes the `.blend` here and the `.glb` in `assets/models/fort`. Reimport in Godot afterwards.
+
+- `kiln/raidband.py`: Prowler, Shieldguard, Hexer, Cinderlobber, Fire Archer, Ashwing and Bombwing.
+- `kiln/build.py`: the raider, brute, sapper and ember runner. `thieves.py` holds their animation and `falls()`, the face-down, backward and spinning deaths every raider shares.
+- `kiln/blackthorn.py`: names after `--` rebuild only those raiders and leave the buildings alone.
+- `kiln/arms.py`: the dwarves' swings, written into the eight `kiln_dwarf_*` models. `grips.json` holds the weapon grips it aims with.
+
+After changing a raider's body, walk or idle, run `tests/bake_crowd41.gd` so distant crowds match. After changing a mineral, run `tests/bake_props54.gd`. A melee clip's blow has to land on frame 8, when the game resolves the hit.
+
 ## Audio (Fort 30)
 
 `audio/raw/` holds the generated files as downloaded; `audio/process.py` turns them into the `.ogg` files the game loads from `assets/audio/` (run `python art_source/audio/process.py`, needs ffmpeg).

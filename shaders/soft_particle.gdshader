@@ -11,6 +11,9 @@ void vertex() {
 	billboard[1].xyz *= length(MODEL_MATRIX[1].xyz);
 	billboard[2].xyz *= length(MODEL_MATRIX[2].xyz);
 	MODELVIEW_MATRIX = VIEW_MATRIX * billboard;
+	// An idle emitter's unused slots hold whatever was in memory: a size of nothing and colours in
+	// the thousands. Nothing drawn here is meant to be brighter than white, so hold it to that.
+	COLOR = clamp(COLOR, vec4(0.0), vec4(1.0));
 }
 
 void fragment() {

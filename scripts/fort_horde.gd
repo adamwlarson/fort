@@ -329,7 +329,7 @@ func _fight(e:Dictionary,body:CharacterBody3D)->void:
 	e.moving=false;_face(body,p.position)
 	if e.kind=="Sapper":world.raiders.arm(e);return
 	if _impact(e,p.peer_id):
-		world._set_health(p.peer_id,p.health-(19.0 if e.kind=="Brute" else 9.0)*float(e.get("might",1.0))*FortBalance.bite(world.wave))
+		world._set_health(p.peer_id,p.health-(19.0 if e.kind=="Brute" else 9.0)*float(e.get("might",1.0))*FortBalance.bite(world.wave)*float(e.get("mass",1.0)))
 
 func _raid_hearth(e:Dictionary,body:CharacterBody3D)->void:
 	e.moving=false;_face(body,HEARTH_POINT)
@@ -338,7 +338,7 @@ func _raid_hearth(e:Dictionary,body:CharacterBody3D)->void:
 		e.erase("swing_target");e.think_at=0.0;return
 	world.director.reach(e)
 	if _impact(e,-1):
-		world.damage_fort((24.0 if e.kind=="EmberRunner" else 11.0)*float(e.get("might",1.0))*FortBalance.bite(world.wave))
+		world.damage_fort((24.0 if e.kind=="EmberRunner" else 11.0)*float(e.get("might",1.0))*FortBalance.bite(world.wave)*float(e.get("mass",1.0)))
 		if world.clock>=fx_at:
 			fx_at=world.clock+.2;world.broadcast("recv_fx",[body.position+Vector3.UP,Color("#ef9a64"),"","hit"])
 		if world.fort_health<=0:world.broadcast("recv_end",[false])
@@ -364,9 +364,9 @@ func _batter(e:Dictionary,body:CharacterBody3D,delta:float)->void:
 		if world.clock>=fx_at:
 			fx_at=world.clock+.12;world.broadcast("recv_fx",[point+Vector3.UP*.6,Color("#be9b75"),"","hammer"])
 		if who>=0:
-			world._damage_defense(who,(42.0 if e.kind=="Brute" else 10.0)*FortBalance.bite(world.wave))
+			world._damage_defense(who,(42.0 if e.kind=="Brute" else 10.0)*FortBalance.bite(world.wave)*float(e.get("mass",1.0)))
 			if e.kind=="EmberRunner":FortFire.ignite(world,who)
-		else:world.pieces.damage(-who-1,(38.0 if e.kind=="Brute" else 13.0)*FortBalance.bite(world.wave))
+		else:world.pieces.damage(-who-1,(38.0 if e.kind=="Brute" else 13.0)*FortBalance.bite(world.wave)*float(e.get("mass",1.0)))
 
 # ------------------------------------------------------------------ ranged raiders
 ## Direction for a raider that wants to get within range of a point, along the shared paths.
