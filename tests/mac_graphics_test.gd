@@ -21,6 +21,10 @@ func run()->void:
 	for card in ["Apple M1 Pro","Apple M3 Max","Apple M2 Ultra","AMD Radeon Pro 5500M OpenGL Engine"]:check(FortGraphics.suggested(card)=="High",card+" starts on High")
 	check(FortGraphics.suggested("Intel(R) Iris(TM) Plus Graphics OpenGL Engine")=="Low","Intel graphics in an older Mac start on Low")
 
+	var link:=preload("res://scripts/fort_buildcade.gd")
+	check(link.install_folder("/Users/a/6/files/Fort.app/Contents/MacOS/Fort")=="/Users/a/6/files","a Mac looks for its Buildcade manifest beside Fort.app")
+	check(link.install_folder("C:/Games/6/files/Fort.exe")=="C:/Games/6/files","Windows looks beside Fort.exe")
+
 	FortGraphics.load_preferences() # The first lookup would otherwise replace a chosen preset.
 	FortGraphics.system="Windows"
 	for title in FortGraphics.PRESETS:check(FortGraphics.recipe(title)==FortGraphics.TABLE[title],"Windows / "+title+" is unchanged")

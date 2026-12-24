@@ -29,7 +29,6 @@ var _closing := false
 var _cancelled := false
 
 func _ready() -> void:
-	var dir := OS.get_executable_path().get_base_dir()
 	# The manifest still identifies a signed-out launch with no session variables.
 	for prefix in ["BUILDCADE_", "GAMEDROP_"]:
 		if OS.has_environment(prefix+"URL") or OS.has_environment(prefix+"TOKEN") or OS.has_environment(prefix+"ROLE"):
@@ -40,8 +39,15 @@ func _ready() -> void:
 			launch_role = OS.get_environment(prefix+"ROLE")
 			_launch_port = OS.get_environment(prefix+"PORT").to_int()
 			break
+	var dir := install_folder(OS.get_executable_path())
 	edition = edition or FileAccess.file_exists(dir.path_join("buildcade.json")) or FileAccess.file_exists(dir.path_join("gamedrop.json"))
 	if connected():_identify()
+
+## The folder the package was unpacked into. On a Mac the program sits inside Fort.app, and the
+## manifest has to stay outside it or the app's signature breaks.
+static func install_folder(program: String) -> String:
+	var dir := program.get_base_dir()
+	return dir.trim_suffix("/Contents/MacOS").get_base_dir() if dir.ends_with(".app/Contents/MacOS") else dir
 
 func connected() -> bool:
 	var prefix := "http://127.0.0.1:"
