@@ -137,7 +137,8 @@ func scenery(w:FortWorld)->void:
 	var holder:=Node3D.new();w.add_child(holder)
 	var poses:Array[Transform3D]=[];var rng:=RandomNumberGenerator.new();rng.seed=54
 	for i in 400:poses.append(Transform3D(Basis.IDENTITY,Vector3(rng.randf_range(-90,90),0,rng.randf_range(-90,90))))
-	FortLandscape.scatter(holder,"fern",poses)
+	var kept:=FortGraphics.preset
+	FortGraphics.choose("Medium");FortLandscape.scatter(holder,"fern",poses)
 	var parts:int=FortLandscape.asset_parts.fern.size();var planted:=0;var near:=true;var bare:=true
 	for batch in holder.get_children():
 		planted+=batch.multimesh.instance_count
@@ -146,7 +147,11 @@ func scenery(w:FortWorld)->void:
 			var at:Vector3=batch.multimesh.get_instance_transform(i).origin
 			near=near and maxf(absf(at.x),absf(at.z))<=FortLandscape.SCATTER_TILE*.5+1.5
 	check(planted==400*parts and holder.get_child_count()>=30*parts,"loose plants are drawn in squares and none are lost (%d in %d)"%[planted,holder.get_child_count()])
-	check(near and bare,"each square holds only its own plants, without shadows")
+	check(near and bare,"each square holds only its own plants, without shadows on Medium")
+	FortGraphics.choose("High")
+	for batch in holder.get_children():FortGraphics.shade_small(batch)
+	check(holder.get_children().all(func(b):return b.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_ON),"High gives them shadows")
+	if FortGraphics.TABLE.has(kept):FortGraphics.choose(kept)
 	holder.free()
 	w.kiln.nightfall(.8,w.crowd.groups)
 	var lit:float=FortArt.kiln_foe.get_shader_parameter("menace")

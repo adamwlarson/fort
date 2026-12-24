@@ -5,11 +5,12 @@ extends PanelContainer
 signal closed
 const ROWS:=[
 	["preset","Overall quality","Pick a starting point. Anything you change below becomes Custom."],
-	["scale","3D resolution","The world is drawn smaller and stretched. The biggest help on laptops. Text stays sharp."],
+	["scale","3D resolution","Text always stays sharp."],
 	["shadows","Sun and moon shadows","How far away things still cast a shadow."],
 	["grass","Meadow","How thick the grass is and how far it reaches."],
 	["ground","Ground","Detailed adds relief, flowers and crushed stone to the land."],
 	["aa","Edge smoothing","Softens jagged outlines."],
+	["limit","Frame limit","A lower limit keeps a laptop cooler and quieter."],
 ]
 var viewport:Viewport
 var world:FortWorld
@@ -28,7 +29,9 @@ func _ready()->void:
 	readout=Label.new();readout.add_theme_color_override("font_color",FortInterface.JADE);head.add_child(readout)
 	for row in ROWS:
 		var key:String=row[0]
-		var options:Array=FortGraphics.PRESETS.map(func(name:String)->Array:return [name,name]) if key=="preset" else FortGraphics.CHOICES[key]
+		var options:Array=FortGraphics.LIMITS
+		if key=="preset":options=FortGraphics.PRESETS.map(func(name:String)->Array:return [name,name])
+		elif key!="limit":options=FortGraphics.CHOICES[key]
 		_row(box,key,row[1],row[2],options)
 	var switches:=HBoxContainer.new();switches.add_theme_constant_override("separation",26);box.add_child(switches)
 	_switch(switches,"Fullscreen",FortGraphics.fullscreen,"",func(on:bool):FortGraphics.fullscreen=on;FortGraphics.apply_window())
@@ -48,7 +51,7 @@ func _row(parent:Control,key:String,title:String,hint:String,options:Array)->voi
 	for option in options:
 		var button:=Button.new()
 		button.name="%s_%s"%[key,str(option[0]).replace("%","")]
-		button.text=option[0];button.custom_minimum_size=Vector2(76,38);button.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		button.text=option[0];button.custom_minimum_size=Vector2(76 if options.size()<6 else 62,36);button.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		button.set_meta("value",option[1])
 		button.pressed.connect(func():pick(key,option[1]))
 		line.add_child(button);buttons[key].append(button)
@@ -61,7 +64,8 @@ func _switch(parent:Control,title:String,on:bool,hint:String,change:Callable)->v
 	parent.add_child(toggle)
 
 func pick(key:String,value:Variant)->void:
-	if key=="preset":FortGraphics.choose(value)
+	if key=="limit":FortGraphics.limit=value;FortGraphics.apply_window()
+	elif key=="preset":FortGraphics.choose(value)
 	else:FortGraphics.change(key,value)
 	FortGraphics.apply(viewport,world)
 	_save()
@@ -72,7 +76,7 @@ func _save()->void:
 
 func refresh()->void:
 	for key in buttons:
-		var current:Variant=FortGraphics.preset if key=="preset" else FortGraphics.values[key]
+		var current:Variant=FortGraphics.preset if key=="preset" else FortGraphics.limit if key=="limit" else FortGraphics.values[key]
 		for button in buttons[key]:
 			var chosen:bool=str(button.get_meta("value"))==str(current)
 			FortInterface.action(button,chosen)

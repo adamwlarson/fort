@@ -174,7 +174,7 @@ static func scatter(parent:Node3D,key:String,poses:Array[Transform3D])->void:
 	for tile in tiles:
 		var centre:=Vector3((tile.x+.5)*SCATTER_TILE,0,(tile.y+.5)*SCATTER_TILE)
 		for batch in instance_asset(parent,key,tiles[tile],SCATTER_TILE,false,centre):
-			batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			batch.add_to_group("small_shade");FortGraphics.shade_small(batch)
 			batch.set_meta("reach",float(SCATTER_RANGE.get(key,88.0))+SCATTER_TILE*.5)
 			batch.add_to_group("groundcover")
 			FortGraphics.trim(batch)

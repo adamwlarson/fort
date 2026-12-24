@@ -9,25 +9,37 @@ const TABLE:={
 	"Low":{"scale":.67,"shadows":0,"grass":0,"ground":0,"aa":0},
 	"Medium":{"scale":1.0,"shadows":1,"grass":1,"ground":0,"aa":0},
 	"High":{"scale":1.0,"shadows":2,"grass":2,"ground":1,"aa":1},
-	"Ultra":{"scale":1.0,"shadows":3,"grass":2,"ground":1,"aa":2},
+	"Ultra":{"scale":1.0,"shadows":4,"grass":3,"ground":1,"aa":2},
 }
+## A Mac's screen has up to four times the pixels its graphics cores are sized for, so there the
+## lighter presets hold the 3D view to a number of pixels instead of a share of the window.
+const MAC_SCALE:={"Low":720.0,"Medium":900.0}
+## Up to 1 the 3D view is that share of the window. Above, it is at most a 16:9 picture that tall.
 const CHOICES:={
-	"scale":[["50%",.5],["67%",.67],["80%",.8],["100%",1.0]],
-	"shadows":[["Off",0],["Near",1],["Standard",2],["Far",3]],
-	"grass":[["Sparse",0],["Medium",1],["Full",2]],
+	"scale":[["720p",720.0],["900p",900.0],["1080p",1080.0],["1440p",1440.0],["50%",.5],["67%",.67],["80%",.8],["100%",1.0]],
+	"shadows":[["Off",0],["Near",1],["Standard",2],["Far",3],["Farthest",4]],
+	"grass":[["Sparse",0],["Medium",1],["Full",2],["Far",3]],
 	"ground":[["Simple",0],["Detailed",1]],
-	"aa":[["Off",0],["2x",1],["4x",2]],
+	"aa":[["Off",0],["2x",1],["4x",2],["8x",3]],
 }
-## Shadow distance, cascades and map size for each shadow setting.
-const SHADOWS:=[{},{"reach":42.0,"splits":2,"map":2048},{"reach":75.0,"splits":2,"map":4096},{"reach":110.0,"splits":4,"map":4096}]
+const LIMITS:=[["30",30],["60",60],["120",120],["None",0]]
+## Shadow distance, cascades and map size for each shadow setting. With two cascades the second one
+## starts further out and stands off surfaces more, or a low sun draws teeth along steps and paving.
+const SHADOWS:=[{},{"reach":42.0,"splits":2,"map":2048,"first":.3,"bias":3.0},{"reach":75.0,"splits":2,"map":4096,"first":.2,"bias":3.0},{"reach":110.0,"splits":4,"map":4096,"first":.1,"bias":2.0},{"reach":160.0,"splits":4,"map":8192,"first":.1,"bias":2.0}]
+## This renderer adds a sun with shadows on top of the finished picture, which comes out brighter
+## than the same sun without them. Turning shadows off must not turn the day grey.
+const UNSHADED:=2.2
 ## Share of the blades drawn, and how far away they fade out.
-const GRASS:=[{"share":.34,"reach":46.0,"plants":44.0},{"share":.66,"reach":64.0,"plants":64.0},{"share":1.0,"reach":82.0,"plants":88.0}]
+const GRASS:=[{"share":.34,"reach":46.0,"plants":44.0},{"share":.66,"reach":64.0,"plants":64.0},{"share":1.0,"reach":82.0,"plants":88.0},{"share":1.0,"reach":100.0,"plants":116.0}]
 
 static var values:Dictionary={}
 static var preset:=""
 static var fullscreen:=false
 static var vsync:=true
 static var shake:=true
+static var limit:=0
+static var system:=OS.get_name()
+static var limited:=false
 static var loaded:=false
 
 ## Shared memory and few cores: anything named here starts on Low. The OpenGL driver does not say
@@ -47,7 +59,15 @@ static func suggested(adapter:String)->String:
 	if card.contains("nvidia") or card.contains("geforce") or card.contains("quadro") or card.contains("rtx"):
 		var old:=RegEx.create_from_string("\\bmx ?\\d{3}|\\bgt ?\\d{3,4}\\b|\\b[6-9]\\d0m\\b")
 		return "Medium" if old.search(card) else "High"
+	# Pro, Max and Ultra chips have at least twice the graphics cores of a plain M or A chip.
+	if RegEx.create_from_string("apple m\\d+ (pro|max|ultra)").search(card):return "High"
 	return "Medium"
+
+## What a preset means on this computer.
+static func recipe(title:String)->Dictionary:
+	var mix:Dictionary=TABLE[title].duplicate()
+	if system=="macOS" and MAC_SCALE.has(title):mix.scale=MAC_SCALE[title]
+	return mix
 
 static func load_preferences()->void:
 	if loaded:return
@@ -65,16 +85,19 @@ static func load_preferences()->void:
 	fullscreen=config.get_value(SECTION,"fullscreen",false)==true
 	vsync=config.get_value(SECTION,"vsync",true)!=false
 	shake=config.get_value(SECTION,"shake",true)!=false
+	var cap:Variant=config.get_value(SECTION,"limit",0)
+	for option in LIMITS:
+		if cap is int and cap==option[1]:limit=cap
 
 static func choose(title:String)->void:
 	preset=title
-	values=TABLE[title].duplicate()
+	values=recipe(title)
 
 static func change(key:String,value:Variant)->void:
 	values[key]=value
 	preset="Custom"
 	for title in PRESETS:
-		if TABLE[title]==values:preset=title
+		if recipe(title)==values:preset=title
 
 static func save()->bool:
 	var path:=FortHUD.fps_settings_path()
@@ -84,6 +107,7 @@ static func save()->bool:
 	config.set_value(SECTION,"fullscreen",fullscreen)
 	config.set_value(SECTION,"vsync",vsync)
 	config.set_value(SECTION,"shake",shake)
+	config.set_value(SECTION,"limit",limit)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path).get_base_dir())
 	return config.save(path)==OK
 
@@ -98,31 +122,55 @@ static func apply_window()->void:
 	var full:=mode in [DisplayServer.WINDOW_MODE_FULLSCREEN,DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
 	if full!=fullscreen:DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
+	apply_limit()
+
+## Only a limit chosen in the game replaces one given on the command line.
+static func apply_limit()->void:
+	if limit>0 or limited:Engine.max_fps=limit
+	limited=limit>0
+
+static func scale_for(size:Vector2,choice:float)->float:
+	if choice<=1.0:return choice
+	return clampf(sqrt(choice*choice*16.0/9.0/maxf(1.0,size.x*size.y)),.25,1.0)
+
+static func fit(window:Window)->void:
+	window.scaling_3d_scale=scale_for(Vector2(window.size),float(values.scale))
 
 static func apply(viewport:Viewport,world:FortWorld=null)->void:
 	load_preferences()
 	if DisplayServer.get_name()=="headless":return
-	viewport.scaling_3d_scale=float(values.scale)
-	viewport.msaa_3d=[Viewport.MSAA_DISABLED,Viewport.MSAA_2X,Viewport.MSAA_4X][level("aa")]
-	viewport.mesh_lod_threshold=[3.0,2.0,1.0][level("grass")]
+	var window:=viewport as Window
+	if window:
+		fit(window)
+		if not window.has_meta("fitted"):
+			window.set_meta("fitted",true);window.size_changed.connect(fit.bind(window))
+	viewport.msaa_3d=[Viewport.MSAA_DISABLED,Viewport.MSAA_2X,Viewport.MSAA_4X,Viewport.MSAA_8X][level("aa")]
+	viewport.mesh_lod_threshold=[3.0,2.0,1.0,1.0][level("grass")]
 	if not is_instance_valid(world):return
 	var shade:int=level("shadows")
 	world.sun.shadow_enabled=shade>0
+	var gain:=1.0 if shade>0 else UNSHADED
+	world.sun.light_energy*=gain/float(world.sun.get_meta("gain",1.0))
+	world.sun.set_meta("gain",gain)
 	if shade>0:
 		var spec:Dictionary=SHADOWS[shade]
 		RenderingServer.directional_shadow_atlas_set_size(spec.map,true)
 		world.sun.directional_shadow_max_distance=spec.reach
 		world.sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if spec.splits==4 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		world.sun.directional_shadow_blend_splits=spec.splits==4
+		world.sun.directional_shadow_split_1=spec.first
+		world.sun.shadow_normal_bias=spec.bias
 	FortGround.set_detail(level("ground")==1)
 	for node in world.get_tree().get_nodes_in_group("small_shade"):shade_small(node)
 	for node in world.get_tree().get_nodes_in_group("groundcover"):trim(node)
 	if FortFoliage.grass_material:FortFoliage.grass_material.set_shader_parameter("reach",float(GRASS[level("grass")].reach))
 
 ## Pebbles and knee-high rocks sit in grass: their shadows cost a draw each per cascade and are
-## hardly seen, so only the highest setting keeps them.
+## hardly seen, so only the higher settings keep them. Scattered flowers, ferns and stones share a
+## few batches, so theirs are cheap enough to start one step earlier.
 static func shade_small(node:Node)->void:
-	(node as GeometryInstance3D).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if level("shadows")>=3 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var from:int=2 if node is MultiMeshInstance3D else 3
+	(node as GeometryInstance3D).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if level("shadows")>=from else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 ## Grass blades were placed in random order, so drawing the first part of a tile thins it evenly.
 static func trim(node:Node)->void:
@@ -131,4 +179,4 @@ static func trim(node:Node)->void:
 	if batch.has_meta("blades"):
 		batch.multimesh.visible_instance_count=-1 if spec.share>=1.0 else roundi(batch.multimesh.instance_count*float(spec.share))
 		batch.visibility_range_end=float(spec.reach)+23.0
-	else:batch.visibility_range_end=minf(float(batch.get_meta("reach",88.0)),float(spec.plants)+16.0)
+	else:batch.visibility_range_end=minf(float(batch.get_meta("reach",88.0))*maxf(1.0,float(spec.plants)/88.0),float(spec.plants)+16.0)

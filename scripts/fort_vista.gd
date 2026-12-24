@@ -47,7 +47,7 @@ static func update_light(world:FortWorld,delta:float,t:float)->void:
 	# Dawn and dusk warm the first and last tenth of each day.
 	var edge:=0.0 if night else clampf(1.0-minf(t,1.0-t)*7.0,0.0,1.0)
 	var energy:=0.3 if night else lerpf(1.05,0.95,edge)
-	world.sun.light_energy=lerpf(world.sun.light_energy,energy,blend)
+	world.sun.light_energy=lerpf(world.sun.light_energy,energy*float(world.sun.get_meta("gain",1.0)),blend)
 	var day_color:=Color("#fff1d2").lerp(Color("#ffbd83"),edge)
 	world.sun.light_color=world.sun.light_color.lerp(Color("#93bafe") if night else day_color,blend)
 	# The sun climbs from low in the east to high at noon and sinks low in the west, so dawn
