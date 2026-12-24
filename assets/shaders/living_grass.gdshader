@@ -10,6 +10,8 @@ void vertex(){
     float distance_to_camera=distance(world,CAMERA_POSITION_WORLD);
     float fade=1.0-smoothstep(reach*.71,reach,distance_to_camera);
     VERTEX.y*=fade;
+    // A clump right at the lens would fill the screen, so it shrinks away.
+    VERTEX*=smoothstep(.8,2.3,distance(MODEL_MATRIX[3].xyz,CAMERA_POSITION_WORLD));
     float gust=sin(TIME*1.5+world.x*.18+world.z*.24)*.7+sin(TIME*2.9+world.x*.63)*.3;
     VERTEX.x+=gust*UV.y*UV.y*.17*fade;
     VERTEX.z+=sin(TIME*1.1+world.z*.3)*UV.y*UV.y*.09*fade;

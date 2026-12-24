@@ -742,7 +742,7 @@ func mark(k:int)->void:
 func aim()->Array:
 	var p:=world.local_player();var camera:=world.get_viewport().get_camera_3d()
 	if not p or not camera:return []
-	var direction:=-camera.global_basis.z;var origin:=camera.global_position
+	var direction:=-camera.global_basis.z;var origin:=camera.get_camera_transform().origin
 	origin+=direction*maxf(0,(p.global_position+Vector3.UP*1.2-origin).dot(direction)-.4)
 	var hit:=world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(origin,origin+direction*16,1,[p.get_rid()]))
 	if not hit.is_empty():return [hit.position,piece_of(hit.collider),direction,hit.collider]

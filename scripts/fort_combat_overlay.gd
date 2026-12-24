@@ -22,7 +22,7 @@ func _draw()->void:
 		if camera.is_position_behind(point):continue
 		var screen:=camera.unproject_position(point)
 		if not get_viewport_rect().has_point(screen):continue
-		if not world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(camera.global_position,point,1)).is_empty():continue
+		if not world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(camera.get_camera_transform().origin,point,1)).is_empty():continue
 		var width:=80.0 if boss else 44.0
 		var pos:=screen-Vector2(width/2,2)
 		draw_rect(Rect2(pos-Vector2(1,1),Vector2(width+2,6)),Color(.04,.025,.025,.9))
@@ -39,7 +39,7 @@ func _draw()->void:
 		var screen:=camera.unproject_position(point)
 		if not get_viewport_rect().has_point(screen):continue
 		# Terrain/building occlusion keeps bars from showing through walls.
-		var obstruction:=world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(camera.global_position,point,1))
+		var obstruction:=world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(camera.get_camera_transform().origin,point,1))
 		if not obstruction.is_empty():continue
 		var rect:=Rect2(screen-Vector2(28,2),Vector2(56,4))
 		draw_rect(Rect2(rect.position-Vector2(2,2),rect.size+Vector2(4,4)),Color(.025,.045,.04,.85))

@@ -23,6 +23,9 @@ var body_shape:CollisionShape3D
 var horse_shape:CollisionShape3D
 var horse_heading:=0.
 var step_camera_offset:=0.
+var camera_lift:=0.
+## How far the lens stays above open ground: over the grass, under a standing dwarf's eyes.
+const CAMERA_CLEARANCE:=1.1
 var step_contact:=KinematicCollision3D.new()
 var ability_cooldown := 0.0
 var attack_cooldown := 0.0
@@ -425,7 +428,12 @@ func _physics_process(delta: float) -> void:
 	# The arm places the camera, so a jolt moves the frame: a small slide that never turns the aim.
 	var sway:=pow(trauma,1.5)*.2
 	camera.h_offset=shoulder+sin(world.clock*71.)*sway
-	camera.v_offset=cos(world.clock*53.)*sway*.8
+	# Looking up, or walking downhill, the arm meets the ground and leaves the lens at ankle height
+	# in the grass. Raise it without turning it, less when it is close, so the dwarf stays in frame.
+	# Rooms below the land are left alone.
+	var short:=FortGround.height(camera.global_position.x,camera.global_position.z)+CAMERA_CLEARANCE-camera.global_position.y
+	camera_lift=lerpf(camera_lift,clampf(short,0.,arm.get_hit_length()*.23) if short<CAMERA_CLEARANCE+1. else 0.,1.-exp(-12.*delta))
+	camera.v_offset=camera_lift/cos(look_pitch)+cos(world.clock*53.)*sway*.8
 	if world.kingdom.underway(peer_id) or (world.vaults.local() and world.vaults.s.phase=="rail"):
 		velocity=Vector3.ZERO
 		return
