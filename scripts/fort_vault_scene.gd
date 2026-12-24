@@ -120,8 +120,9 @@ func motes(parent:Node3D,color:Color,pos:Vector3,spread:Vector3,count:int)->void
 	var quad:=SphereMesh.new();quad.radial_segments=5;quad.rings=2;quad.radius=.036;quad.height=.121
 	var mat:=StandardMaterial3D.new()
 	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;mat.albedo_color=color
-	mat.proximity_fade_enabled=true;mat.proximity_fade_distance=1.5
+	mat.proximity_fade_distance=1.5
 	quad.material=mat;sparks.mesh=quad
+	FortGraphics.motes(sparks)
 	sparks.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(sparks)
 

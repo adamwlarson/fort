@@ -162,14 +162,14 @@ func _plant(center:Vector3)->Node3D:
 	var batch:=MultiMeshInstance3D.new();batch.name="GrassPatch"
 	var multi:=MultiMesh.new();multi.transform_format=MultiMesh.TRANSFORM_3D;multi.use_colors=true;multi.mesh=blade_mesh;multi.instance_count=poses.size()
 	for i in poses.size():multi.set_instance_transform(i,poses[i]);multi.set_instance_color(i,shades[i])
-	batch.multimesh=multi;batch.material_override=grass_material;batch.visibility_range_end=105;batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;patch_root.add_child(batch)
+	batch.multimesh=multi;batch.material_override=grass_material;FortGraphics.cover(batch,105.);batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;patch_root.add_child(batch)
 	FortGround.ground_batch(batch,18.0,.025)
 	FortLandscape.instance_asset(patch_root,plant,bushes,18.0,true)
 	FortLandscape.instance_asset(patch_root,flowers,blooms,18.0,true)
 	FortLandscape.instance_asset(patch_root,"forest_floor",litter,18.0,true)
 	for child in patch_root.get_children():
 		if child is GeometryInstance3D and child!=batch:
-			child.visibility_range_end=88
+			FortGraphics.cover(child,88.)
 			child.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if inner>=154. and child is MultiMeshInstance3D:
 				var parts:MultiMesh=child.multimesh

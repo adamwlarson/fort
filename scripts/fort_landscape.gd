@@ -85,8 +85,8 @@ static func populate(world:Node3D,staged:=false)->FortFoliage:
 		var basis:=Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*rng.randf_range(0.65,1.3))
 		if FortGround.flat(p,LANDMARKS[1].pos)>16 and i%3==0:flowers.append(Transform3D(basis,p))
 		else:ferns.append(Transform3D(basis,p))
-	instance_asset(root,"fern",ferns)
-	instance_asset(root,"wildflowers",flowers)
+	scatter(root,"fern",ferns)
+	scatter(root,"wildflowers",flowers)
 	for i in 65:
 		var p:=Vector3(rng.randf_range(-68,68),0,rng.randf_range(-68,68))
 		if not clear_for_scenery(world,p,1.3):continue
@@ -177,6 +177,28 @@ static func instance_asset(parent:Node3D,key:String,poses:Array[Transform3D],rea
 		else:FortGround.ground_batch(batch,reach)
 		batches.append(batch)
 	return batches
+
+## Low plants and rubble spread over a whole ring of the map. One batch per ring always
+## overlaps the view, so every clump in it was drawn into the scene and each shadow split.
+## Tiles let the renderer skip what is behind the camera or too far away to make out.
+const SCATTER_TILE:=32.
+static func scatter(parent:Node3D,key:String,poses:Array[Transform3D],shadows:=false)->void:
+	var tiles:Dictionary={}
+	for pose in poses:
+		var center:=Vector3((floorf(pose.origin.x/SCATTER_TILE)+.5)*SCATTER_TILE,0,(floorf(pose.origin.z/SCATTER_TILE)+.5)*SCATTER_TILE)
+		if not tiles.has(center):
+			var group:Array[Transform3D]=[]
+			tiles[center]=group
+		pose.origin-=center
+		tiles[center].append(pose)
+	for center in tiles:
+		var patch:=Node3D.new()
+		patch.position=center
+		parent.add_child(patch)
+		# Reach covers the corner of a tile, so levelled ground still re-seats its edge plants.
+		for batch in instance_asset(patch,key,tiles[center],SCATTER_TILE*.75):
+			FortGraphics.cover(batch,88.)
+			if not shadows:batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 static func make_grass(parent:Node3D,world:Node3D,rng:RandomNumberGenerator)->void:
 	var verts:=PackedVector3Array()

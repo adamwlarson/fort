@@ -213,6 +213,13 @@ func _ready() -> void:
 		world.reduced_flash=value
 		save_display_preference("reduced_flash",value))
 	settings.add_child(flash)
+	var lighter:=CheckButton.new();lighter.name="PerformanceMode";lighter.text="Performance mode"
+	lighter.tooltip_text="Higher frame rate on laptops and small GPUs. Softer 3D image, shorter shadows and sparser ground plants. Changes this computer only."
+	lighter.button_pressed=FortGraphics.enabled
+	lighter.toggled.connect(func(value:bool):
+		FortGraphics.toggle(world,value)
+		save_display_preference(FortGraphics.KEY,value))
+	settings.add_child(lighter)
 	var note:=Label.new();note.text="Time keeps moving while this menu is open.";note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;note.add_theme_color_override("font_color",FortInterface.MUTED);note.add_theme_font_size_override("font_size",13);stack.add_child(note)
 	menu.hide()
 	_build_work_panels()

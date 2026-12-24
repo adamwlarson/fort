@@ -228,6 +228,7 @@ func _build_environment() -> void:
 	sun.light_angular_distance=0.8
 	add_child(sun)
 	FortVista.build_sky(self)
+	FortGraphics.attach(self)
 
 func _build_resources() -> void:
 	var rng:=RandomNumberGenerator.new()
