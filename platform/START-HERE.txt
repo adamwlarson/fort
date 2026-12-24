@@ -1,0 +1,15 @@
+Fort 55 · Hearth on a Mac
+
+Update Fort on every computer and keep Buildcade open while playing. Fort 54 and Fort 55 can't join each other. Macs and Windows PCs can share an expedition. Back up your expedition before updating.
+
+On a Mac
+
+Install Fort with the Buildcade app and press Play there. If you unpacked this ZIP yourself, macOS blocks Fort the first time you open it. Open System Settings, choose Privacy & Security and select Open Anyway. On a MacBook keyboard, hold fn for F3.
+
+If the game runs slowly
+
+Choose Graphics settings on the title screen, or press Esc during play and choose Graphics. Fort picks a starting quality from your graphics card. Lowering 3D resolution helps the most on a laptop.
+
+Play together
+
+Choose Host Room for a new expedition, or Load Expedition to continue one. Select Invite friends in the lobby or from the Esc menu. Friends accept the invitation in Buildcade, or choose Copy Code and have them select Paste & Join in Fort. Room codes and Buildcade invitations require the Buildcade edition. Standalone LAN play still works as before.
