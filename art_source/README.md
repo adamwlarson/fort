@@ -60,6 +60,7 @@ Run these with Blender 5.2, for example `blender -b --factory-startup -P art_sou
 
 - `kiln/raidband.py`: Prowler, Shieldguard, Hexer, Cinderlobber, Fire Archer, Ashwing and Bombwing.
 - `kiln/build.py`: the raider, brute, sapper and ember runner. `thieves.py` holds their animation and `falls()`, the face-down, backward and spinning deaths every raider shares.
+- `kiln/kilnmaw.py`: Kilnmaw, the night three boss, and its clips. `Slam` lands on frame 32, `Lob` lets go on 22 and `Death` bursts on 30; `scripts/fort_kilnmaw.gd` uses those times.
 - `kiln/blackthorn.py`: names after `--` rebuild only those raiders and leave the buildings alone.
 - `kiln/arms.py`: the dwarves' swings, written into the eight `kiln_dwarf_*` models. `grips.json` holds the weapon grips it aims with.
 

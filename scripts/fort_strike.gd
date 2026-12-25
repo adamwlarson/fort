@@ -109,12 +109,14 @@ static func fall(w:FortWorld,e:Dictionary,push:Vector3)->void:
 	slide.tween_property(body,"position:y",floor_y,clampf(sqrt(maxf(0.,body.position.y-floor_y)*.1),.1,.7) if airborne else .2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	w.fallen.append(body)
 	body.set_meta("until",w.clock+REST)
+	if e.get("big",false):body.set_meta("depth",3.2)
 	if w.fallen.size()>(CORPSES if FortGraphics.level("shadows")>1 else CORPSES/3):bury(w.fallen.pop_front())
 
 static func bury(body:Node3D)->void:
 	if not is_instance_valid(body):return
 	var sink:=body.create_tween()
-	sink.tween_property(body,"position:y",body.position.y-1.1,1.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	var depth:=float(body.get_meta("depth",1.1))
+	sink.tween_property(body,"position:y",body.position.y-depth,maxf(1.1,depth*.6)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	sink.tween_callback(body.queue_free)
 
 static func tick(w:FortWorld)->void:

@@ -13,7 +13,7 @@ func visual_tick()->void:
 		if not is_instance_valid(warning.marker):warnings.erase(warning);continue
 		if not world.enemies.has(warning.owner):warning.marker.hide();warning.label.hide();warnings.erase(warning);continue
 		var point:Vector3=world.enemies[warning.owner].node.position
-		warning.marker.position=point+Vector3.UP*.12;warning.label.position=point+Vector3.UP*2.6
+		warning.marker.position=point+Vector3.UP*.14;warning.label.position=point+Vector3.UP*2.6
 
 func _init(owner_world:FortWorld)->void:world=owner_world
 
@@ -124,22 +124,20 @@ static func fx(parent:FortWorld,pos:Vector3,end:Vector3,kind:String)->void:
 	var audible:=player!=null and player.position.distance_to(pos)<30
 	if kind=="blast":
 		if audible:parent.sound.play("blast",-13)
-		parent._ring(pos,Color("#ffae58"),end.x,.4)
-		for i in 12:
-			var chip:=Visuals.box(Vector3.ONE*.2,Color("#ef8946"),pos+Vector3.UP*.3);parent.add_child(chip)
-			var destination:=pos+Vector3(sin(i*2.4)*end.x,1.0+(i%3)*.6,cos(i*2.4)*end.x)
-			var tween:=parent.create_tween().set_parallel();tween.tween_property(chip,"position",destination,.5);tween.tween_property(chip,"scale",Vector3.ONE*.01,.6);tween.chain().tween_callback(chip.queue_free)
+		FortBurst.explosion(parent,pos,end.x)
 		return
 	var point:=pos if kind in ["fuse","boss_slam"] else end
 	if audible:parent.sound.play("fuse" if kind=="fuse" else ("crossbow" if kind=="enemy_arrow" else "frost_shell"),-18)
 	var duration:=1.8 if kind=="boss_slam" else (1.6 if kind=="fuse" else (1.2 if kind=="bomb_drop" else .95))
 	var radius:=6.0 if kind=="boss_slam" else (4.0 if kind=="fuse" else (3.5 if kind=="bomb_drop" else 2.8))
-	var mesh:=TorusMesh.new();mesh.inner_radius=radius-.07;mesh.outer_radius=radius+.07;mesh.rings=48;mesh.ring_segments=4
-	var marker:=Visuals.mesh_node(mesh,Color("#fc7048"),point+Vector3.UP*.12);parent.add_child(marker)
-	marker.material_override.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	# The floor fills toward the rim and is full when it lands. A test without a screen still gets a node.
+	var marker:Node3D=FortBurst.warning(parent,point,radius,duration)
+	if marker==null:marker=Node3D.new();parent.add_child(marker)
 	var warning:=Visuals.label_3d("COLOSSUS SLAM / DODGE" if kind=="boss_slam" else ("LIT FUSE / SHOOT ME" if kind=="fuse" else "INCOMING"),Color("#ffc185"),0)
 	warning.position=point+Vector3.UP*(2.6 if kind=="fuse" else .45);warning.font_size=20;parent.add_child(warning)
-	var timer:=parent.create_tween();timer.tween_interval(duration);timer.tween_callback(marker.queue_free);timer.tween_callback(warning.queue_free)
+	var timer:=parent.create_tween();timer.tween_interval(duration);timer.tween_callback(func():
+		if is_instance_valid(marker):marker.queue_free()
+		if is_instance_valid(warning):warning.queue_free())
 	if kind=="fuse" and end.is_finite():parent.raiders.warnings.append({"owner":int(end.x),"marker":marker,"label":warning})
 	if kind in ["fuse","boss_slam"]:return
 	FortShell.launch(parent,kind,pos,point,duration)

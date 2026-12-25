@@ -25,6 +25,8 @@ var revision:=0
 ## Fort 31: raid multiplier from the size of the fort, fixed at dusk.
 var power:=1.0
 var fort_strength:=0.0
+## Fort 56: smaller on the night Kilnmaw walks in with it.
+var share:=1.0
 var metrics:Dictionary={}
 var opening:=false
 var last_damage:=-100.0
@@ -54,7 +56,7 @@ func mass()->float:return FortBalance.mass(night,crew,power) if active else 1.0
 func price(kind:String)->int:return roundi(int(FortBalance.COST[kind])*mass())
 
 func planned_budget()->int:
-	return roundi(FortBalance.budget(night,hearth,crew)*power)
+	return roundi(FortBalance.budget(night,hearth,crew)*power*share)
 
 func packet(index:int)->int:
 	var budget:=planned_budget()
@@ -67,6 +69,7 @@ func packet(index:int)->int:
 func start()->void:
 	active=true;night=world.wave;crew=clampi(world.players.size(),1,GameData.MAX_PLAYERS);hearth=world.hearth_level
 	fort_strength=FortBalance.strength(world);power=FortBalance.pressure(fort_strength,hearth)
+	share=world.expedition.maw.share(night) if world.expedition else 1.0
 	opening=night==1 and hearth==1
 	first_reach=-1;runners=0;last_damage=-100;next_scan=0;next_crew=0
 	duration=world.phase_time;elapsed=0;total=planned_budget();spent=0

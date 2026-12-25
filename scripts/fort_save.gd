@@ -107,7 +107,7 @@ static func validate(data:Variant)->String:
 		if not id is int or not data.enemies[id] is Dictionary:return "Invalid enemy record"
 		var e:Dictionary=data.enemies[id]
 		if not e.has_all(["kind","position","hp","max_hp","camp"]):return "Invalid saved enemy"
-		if e.kind not in ["Raider","Brute","Sapper","Ashwing","EmberRunner","Chieftain","Cinderlobber","Bombwing","Shieldguard","Hexer","Colossus","Prowler","FireArcher","Razorback","Direwolf","Stonebear","Emberdrake","Frostwyrm","Briarhart","Gloamwing"] and e.kind not in FortEncounters.Legion.KINDS and not FortWildlife.is_fauna(str(e.kind)):return "Unknown enemy type"
+		if e.kind not in ["Raider","Brute","Sapper","Ashwing","EmberRunner","Chieftain","Cinderlobber","Bombwing","Shieldguard","Hexer","Colossus","Prowler","FireArcher","Razorback","Direwolf","Stonebear","Emberdrake","Frostwyrm","Briarhart","Gloamwing","Kilnmaw"] and e.kind not in FortEncounters.Legion.KINDS and not FortWildlife.is_fauna(str(e.kind)):return "Unknown enemy type"
 		if e.kind in FortEncounters.Legion.KINDS:
 			if not e.camp is int:return "Invalid Legion camp"
 			var site_id:=FortEncounters.site_id(e.camp)

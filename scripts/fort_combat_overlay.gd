@@ -8,6 +8,37 @@ var enemy_bar_count:=0
 func _ready()->void:
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+## Fort 56: the health of whichever boss is in the fight, wide across the top of the screen.
+const TITLES:={"Kilnmaw":"KILNMAW, THE OVEN THAT WALKS","Colossus":"THE RUNEFORGED COLOSSUS","Vargan":"VARGAN BLACKTHORN","Emberdrake":"EMBERDRAKE","Frostwyrm":"FROSTWYRM"}
+var boss_shown:=""
+var boss_trail:=1.
+func _boss(p:FortPlayer)->void:
+	var best:Dictionary={};var gap:=INF
+	for e in world.enemies.values():
+		if not TITLES.has(e.kind) or e.hp<=0:continue
+		var d:float=p.position.distance_to(e.node.position)
+		if d<(70. if e.kind in ["Colossus","Kilnmaw"] else 30.) and d<gap:gap=d;best=e
+	if best.is_empty():boss_shown="";return
+	var left:=clampf(best.hp/best.max_hp,0,1)
+	if boss_shown!=best.kind:boss_shown=best.kind;boss_trail=left
+	# The pale part is what the last few blows took off.
+	boss_trail=maxf(left,move_toward(boss_trail,left,get_process_delta_time()*.22))
+	var wide:=minf(480.,size.x*.38)
+	var box:=Rect2((size.x-wide)*.5,BOSS_Y,wide,12)
+	var font:=ThemeDB.fallback_font
+	var open:=float(best.get("maw_open",-1.))>world.clock
+	var title:String="FURNACE OPEN  ·  DOUBLE DAMAGE" if open else TITLES[best.kind]
+	var at:=Vector2(box.position.x,box.position.y-7)
+	draw_string_outline(font,at,title,HORIZONTAL_ALIGNMENT_CENTER,wide,15,6,Color(.05,.03,.03,.9))
+	draw_string(font,at,title,HORIZONTAL_ALIGNMENT_CENTER,wide,15,Color("#ffd97a") if open else Color("#f6e3c4"))
+	draw_rect(box.grow(3),Color(.05,.03,.03,.88))
+	draw_rect(box.grow(3),Color("#b98a4c"),false,1.5)
+	draw_rect(Rect2(box.position,Vector2(wide*boss_trail,12)),Color("#f4d9a8"))
+	draw_rect(Rect2(box.position,Vector2(wide*left,12)),Color("#ffb02e") if open else Color("#d8492c"))
+	draw_rect(Rect2(box.position,Vector2(wide*left,4)),Color(1,1,1,.20))
+	draw_line(box.position+Vector2(wide*.5,0),box.position+Vector2(wide*.5,12),Color(.05,.03,.03,.7),2)
+## Under the objective and the notices.
+const BOSS_Y:=128.
 func _process(_delta:float)->void:queue_redraw()
 func _draw()->void:
 	reticle_visible=false;bar_count=0;enemy_bar_count=0
@@ -16,6 +47,7 @@ func _draw()->void:
 	var camera:=p.camera
 	for e in world.enemies.values():
 		if e.hp<=0 or e.hp>=e.max_hp:continue
+		if e.kind==FortKilnmaw.KIND:continue
 		var boss:bool=e.kind in ["Colossus","Vargan"] or e.kind in FortEncounters.DRAGONS
 		if p.position.distance_to(e.node.position)>(90 if boss else 40):continue
 		var point:Vector3=e.label.global_position+Vector3.UP*.18
@@ -30,6 +62,7 @@ func _draw()->void:
 		draw_rect(Rect2(pos,Vector2(width*clampf(e.hp/e.max_hp,0,1),4)),Color("#e77c65"))
 		enemy_bar_count+=1
 		if enemy_bar_count>=80:break
+	_boss(p)
 	for d in world.defenses.values():
 		var distance:float=p.position.distance_to(d.node.position)
 		if distance>22 or (d.hp>=d.max_hp and distance>6 and not FortConstruction.pending(d)):continue

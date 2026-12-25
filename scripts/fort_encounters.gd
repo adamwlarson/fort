@@ -368,26 +368,21 @@ static func fx(w:FortWorld,origin:Vector3,goal:Vector3,color:Color,message:Strin
 		plume.scale_amount_curve=FortParticles.curve([.3,1.3,1.9])
 		plume.one_shot=true;plume.explosiveness=.65;plume.visibility_aabb=AABB(Vector3.ONE*-20,Vector3.ONE*40)
 		w.add_child(plume);plume.emitting=true;w.create_tween().tween_callback(plume.queue_free).set_delay(1.5)
-		w.recv_fx(goal,color,"","hammer");return
+		if kind=="wild_fire":FortBurst.explosion(w,goal,3.4)
+		else:FortBurst.ice(w,goal,3.4)
+		FortStrike.quake(w,goal,.6,18.);return
 	if kind=="wild_impact":
-		FortArcFX.lightning(w,origin+Vector3.UP,goal+Vector3.UP,color)
-		w.recv_fx(goal,color,"","hammer")
+		# A bear drops its weight where it stands; a boar ploughs from here to there.
+		if origin.distance_to(goal)<1.:FortBurst.slam(w,goal,4.5,color,1.)
+		else:
+			for i in 4:FortBurst.dust(w,origin.lerp(goal,(i+1)/4.),1.7,.65,.8)
+			FortBurst.thump(w,goal,color)
+		FortStrike.quake(w,goal,.6,14.)
 		return
 	var root:=Node3D.new();root.position=Vector3.ZERO;w.add_child(root);root.add_to_group("wilderness_warning")
 	var direction:=goal-origin;direction.y=0;direction=direction.normalized()
-	var vertices:=PackedVector3Array()
-	if kind=="wild_circle":
-		for i in 40:
-			for p in [goal,goal+Vector3(sin(i*TAU/40),0,cos(i*TAU/40))*4.5,goal+Vector3(sin((i+1)*TAU/40),0,cos((i+1)*TAU/40))*4.5]:vertices.append(p+Vector3.UP*.1)
-	elif kind=="wild_cone":
-		for i in 24:
-			for p in [origin,origin+direction.rotated(Vector3.UP,-PI/5+i*PI/60)*16,origin+direction.rotated(Vector3.UP,-PI/5+(i+1)*PI/60)*16]:vertices.append(p+Vector3.UP*.12)
-	else:
-		var side:=direction.cross(Vector3.UP)*1.8;var end:=goal+direction*2
-		for p in [origin-side,origin+side,end+side,origin-side,end+side,end-side]:vertices.append(p+Vector3.UP*.1)
-	var arrays:=[];arrays.resize(Mesh.ARRAY_MAX);arrays[Mesh.ARRAY_VERTEX]=vertices
-	var mesh:=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-	var view:=MeshInstance3D.new();view.mesh=mesh;root.add_child(view)
-	var material:=StandardMaterial3D.new();material.albedo_color=Color(color,.38);material.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA;material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;material.cull_mode=BaseMaterial3D.CULL_DISABLED;view.material_override=material
+	if kind=="wild_circle":FortBurst.warning(root,goal,4.5,1.4)
+	elif kind=="wild_cone":FortBurst.cone(root,origin,origin+direction*16.,1.4)
+	else:FortBurst.lane(root,origin,goal+direction*2.,1.8,1.4)
 	var label:=Visuals.label_3d(message,color,2);label.position+=goal;label.visibility_range_end=60;root.add_child(label)
 	w.create_tween().tween_callback(root.queue_free).set_delay(1.4)

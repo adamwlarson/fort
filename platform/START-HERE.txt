@@ -1,10 +1,18 @@
-Fort 55 · Hearth on a Mac
+Fort 56 · Kilnmaw
 
-Update Fort on every computer and keep Buildcade open while playing. Fort 54 and Fort 55 can't join each other. Macs and Windows PCs can share an expedition. Back up your expedition before updating.
+Update Fort on every computer and keep Buildcade open while playing. Fort 55 and Fort 56 can't join each other. Windows, Mac and Linux players can share an expedition. Back up your expedition before updating.
+
+New in Fort 56
+
+A boss, Kilnmaw, walks in with the raid on night three. You get a warning the day before. Step out of the marked ground before it fills. When a charge misses, its furnace hangs open and every hit counts double.
 
 On a Mac
 
 Install Fort with the Buildcade app and press Play there. If you unpacked this ZIP yourself, macOS blocks Fort the first time you open it. Open System Settings, choose Privacy & Security and select Open Anyway. On a MacBook keyboard, hold fn for F3.
+
+On Linux
+
+Install Fort with the Buildcade app and press Play there. If you unpacked this ZIP yourself and Fort doesn't open, allow it to run first: chmod +x Fort.x86_64. Fort needs a 64-bit Intel or AMD processor and OpenGL 3.3.
 
 If the game runs slowly
 

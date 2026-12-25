@@ -4,7 +4,7 @@ extends RefCounted
 ## Fort 54: the first raider of each kind used to stop the game for up to half a second while its
 ## model was read from disk and its shaders were compiled. Models now load on a spare thread from
 ## the title screen on, and everything a raid draws is drawn once behind the loading curtain.
-const RAID:=["Raider","EmberRunner","Brute","Ashwing","Briarhart","Sapper","Cinderlobber","FireArcher","Gloamwing","Bombwing","Prowler","Shieldguard","Hexer","Colossus"]
+const RAID:=["Raider","EmberRunner","Brute","Ashwing","Briarhart","Sapper","Cinderlobber","FireArcher","Gloamwing","Bombwing","Prowler","Shieldguard","Hexer","Colossus","Kilnmaw"]
 static var queue:PackedStringArray=[]
 static var warmed:=false
 
@@ -65,8 +65,7 @@ static func _effects(stage:Node3D,world:FortWorld)->void:
 	for i in spots.size():
 		var node:=MeshInstance3D.new();node.mesh=spots[i];node.position=Vector3(i-1,1.,0);stage.add_child(node)
 	var chip:=MeshInstance3D.new();chip.mesh=BoxMesh.new();chip.material_override=Visuals.material(Color("#f5d3a0"));chip.position.y=.4;stage.add_child(chip)
-	var ring:=MeshInstance3D.new();var torus:=TorusMesh.new();torus.rings=24;torus.ring_segments=6;ring.mesh=torus
-	var glow:=Visuals.material(Color(1,.8,.5,.7));glow.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA;glow.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;ring.material_override=glow;stage.add_child(ring)
+	FortBurst.rehearse(stage)
 	if world.kiln.chips:
 		var porcelain:=MeshInstance3D.new();porcelain.mesh=world.kiln.chips;porcelain.position=Vector3(1,.6,1);stage.add_child(porcelain)
 	for kind in FortShell.ARC:

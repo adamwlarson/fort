@@ -4,7 +4,7 @@ extends Control
 const AMBER := Color("#efbd73")
 const RED := Color("#ff8d77")
 const TEAL := Color("#99d7c7")
-const SPECIALS := {"Sapper":"BOMBER", "Bombwing":"BOMB FLYER", "Cinderlobber":"ARTILLERY", "Brute":"HEAVY", "Colossus":"BOSS", "EmberRunner":"HEARTH RUSHER", "Briarhart":"BRIARHART", "Gloamwing":"GLOAMWING"}
+const SPECIALS := {"Sapper":"BOMBER", "Bombwing":"BOMB FLYER", "Cinderlobber":"ARTILLERY", "Brute":"HEAVY", "Colossus":"BOSS", "Kilnmaw":"KILNMAW", "EmberRunner":"HEARTH RUSHER", "Briarhart":"BRIARHART", "Gloamwing":"GLOAMWING"}
 var world:FortWorld
 var refresh_timer:=0.0
 var threats:Array[Dictionary]=[]
@@ -74,7 +74,7 @@ func refresh()->void:
 		if distance>65 and (wild or Vector2(pos.x,pos.z).length()>world.build_radius()+25):continue
 		if wild and distance>35:continue
 		var armed:bool=float(e.get("fuse_at",0))>0 or bool(e.get("warning_armed",false))
-		var priority:=0 if armed else (1 if e.kind in ["Sapper","Bombwing","Colossus"] else 2)
+		var priority:=0 if armed else (1 if e.kind in ["Sapper","Bombwing","Colossus","Kilnmaw"] else 2)
 		var title:String="LIT FUSE!" if armed else SPECIALS[e.kind]
 		if e.has("vale_alert"):
 			priority=1

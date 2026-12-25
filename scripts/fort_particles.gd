@@ -117,7 +117,8 @@ static func wade(world: FortWorld, at: Vector3, big := false, audible := true) -
 	var camera := world.get_viewport().get_camera_3d()
 	if camera and camera.global_position.distance_to(at) > 55.0: return
 	var surface := Vector3(at.x, FortGround.WATER + 0.03, at.z)
-	world._ring(surface - Vector3.UP * 0.1, Color(0.86, 0.95, 1.0), 2.4 if big else 0.95, 0.9 if big else 0.6)
+	# Open water has no grass to stand above, so the ripple lies almost flat.
+	FortBurst.wave(world, surface, 2.4 if big else 0.95, Color(0.86, 0.95, 1.0), 0.9 if big else 0.6, 0.30 if big else 0.10)
 	var drops := emitter("Splash", 28 if big else 8, 0.6 if big else 0.42, quad(Vector2(0.09, 0.09)))
 	drops.position = surface
 	drops.spread = 55.0 if big else 40.0

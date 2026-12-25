@@ -68,10 +68,11 @@ func update_bell()->void:
 	bell_visual.visible=bell!=Bell.SALVAGED
 	bell_visual.get_node("Restored").visible=bell==Bell.RESTORED
 
+var maw:FortKilnmaw
 const CACHE_POS:=Vector3(14,0,-14)
 
 func _init(w:FortWorld)->void:
-	world=w;tales=Tales.new(w);rng.randomize();seed_value=rng.randi();configure(seed_value)
+	world=w;maw=FortKilnmaw.new(w);tales=Tales.new(w);rng.randomize();seed_value=rng.randi();configure(seed_value)
 func configure(value:int)->void:
 	seed_value=value;rng.seed=value;order=[0,1,2,3,4]
 	if world.director and not world.is_night and world.multiplayer.is_server():world.director.forecast()
@@ -80,7 +81,7 @@ func configure(value:int)->void:
 	# The land depends on the seed; rebuild it at once rather than on the next frame.
 	if world and world.castle and world.hud:FortGround.ensure(world)
 func state()->Dictionary:
-	return {"tales":tales.progress.duplicate(),"wonders":realms.marks.keys(),"bell":bell,"casting":casting_found,"bell_side":bell_side,"seed":seed_value,"terrain_enabled":terrain_enabled,"event":event_name,"revision":event_revision,"time":event_time,"claimed":event_claimed,"boss_night":boss_night,"bosses_defeated":bosses_defeated,"attune":attune.duplicate()}
+	return {"tales":tales.progress.duplicate(),"wonders":realms.marks.keys(),"bell":bell,"casting":casting_found,"bell_side":bell_side,"seed":seed_value,"terrain_enabled":terrain_enabled,"event":event_name,"revision":event_revision,"time":event_time,"claimed":event_claimed,"boss_night":boss_night,"bosses_defeated":bosses_defeated,"attune":attune.duplicate(),"maw":maw.fate}
 func receive(data:Dictionary)->void:
 	if data.is_empty():return
 	terrain_enabled=bool(data.get("terrain_enabled",true))
@@ -88,6 +89,7 @@ func receive(data:Dictionary)->void:
 	for kind in data.get("attune",{}):
 		if kind in GameData.RARE:attune[kind]=maxi(int(attune.get(kind,0)),clampi(int(data.attune[kind]),0,FortAttune.MAX_RANK))
 	if int(data.revision)<event_revision:return
+	maw.fate=clampi(int(data.get("maw",0)),0,FortKilnmaw.BEATEN)
 	realms.read_marks(data)
 	tales.receive(data.get("tales",{}))
 	var prior_bell:=bell
@@ -207,6 +209,7 @@ func day_start()->void:
 	event_revision+=1;event_time=0;event_claimed=false;event_name=""
 	if world.wave>0 and rng.randf()<.55:event_name=["Bountiful Dawn","Supply Caravan","Warband Scouts"][rng.randi_range(0,2)]
 	if (world.wave+1)%10==0:world.broadcast("recv_notice",["DAY %d / A Colossus approaches tonight. Prepare heavy weapons!"%(world.wave+1)])
+	elif maw.warn():pass
 	elif not event_name.is_empty():world.broadcast("recv_notice",["DAY EVENT / "+event_name+". "+event_description()])
 	event_visual()
 func event_description()->String:
@@ -217,6 +220,7 @@ func event_description()->String:
 	return ""
 func night_start()->void:
 	event_name="";event_revision+=1;event_visual()
+	maw.night_start()
 	if world.wave%10!=0 or boss_night==world.wave:return
 	for e in world.enemies.values():
 		if e.kind=="Colossus":return
@@ -276,12 +280,12 @@ func simulate(e:Dictionary,delta:float)->bool:
 	if offset.length()<5:
 		e.moving=false
 		if e.attack<=0:
-			e.slam_at=world.clock+1.8;e.slam_pos=goal
+			e.slam_at=world.clock+1.8;e.slam_pos=goal;e.attack=6.3
 			world.broadcast("recv_fx",[goal,Color("#ffbd6b"),"","boss_slam"])
 	else:
 		var direction:=FortSiege.route(world,e,goal);var breach:int=e.get("breach",-1)
 		if world.defenses.has(breach) and body.position.distance_to(world.defenses[breach].node.position)<5:
-			if e.attack<=0:e.slam_at=world.clock+1.8;e.slam_pos=world.defenses[breach].node.position;world.broadcast("recv_fx",[e.slam_pos,Color("#ffbd6b"),"","boss_slam"])
+			if e.attack<=0:e.attack=6.3;e.slam_at=world.clock+1.8;e.slam_pos=world.defenses[breach].node.position;world.broadcast("recv_fx",[e.slam_pos,Color("#ffbd6b"),"","boss_slam"])
 		else:
 			body.velocity=direction*2.5;body.velocity.y=-3;FortGround.walk(body);e.moving=true
 	if offset.length()>.1:body.rotation.y=lerp_angle(body.rotation.y,atan2(offset.x,offset.z),delta*3)

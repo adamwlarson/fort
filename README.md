@@ -4,6 +4,8 @@ A playable Godot co-op survival build for one to eight dwarves. Gather by day, r
 
 ## Play
 
+**Fort 56 · Kilnmaw** · A boss walks in on night three, the effects across the game are redrawn, and Fort now runs on Linux. [What changed](RELEASE_NOTES_56.md)
+
 **Fort 55 · Hearth on a Mac** · Fort now runs on Macs as well as Windows, and the camera stays out of the grass. [What changed](RELEASE_NOTES_55.md)
 
 **Fort 54 · Fired in the Kiln** · A gentler second night, graphics settings, three-swing chains and rebuilt raiders. Open **Graphics settings** on the title screen if the game runs slowly. [What changed](RELEASE_NOTES_54.md)
@@ -14,7 +16,7 @@ A playable Godot co-op survival build for one to eight dwarves. Gather by day, r
 
 **Fort 50 on Buildcade** · Sign in and press **Play**. Choose **Host Room** and share the room code. Friends copy it and click **Paste & Join** in Fort, or join directly from the launcher. Keep Buildcade open during play. See [co-op and save help](NETWORK_HELP.md).
 
-To export this edition with Godot 4.5.2, run `tests/export_buildcade.ps1`. For the Mac package, install the macOS export template and run `python tests/package_mac.py`. It puts `buildcade.json` beside `Fort.app`, never inside it. Keep `build/Buildcade/buildcade.json` next to `Fort.exe`. Fort now includes the native integration, so skip the older SDK example that patches the export source. For a packaged test with a local Buildcade checkout, run `tests/run_buildcade.ps1 -BuildcadePath <checkout>` with Go, Node and Buildcade's test dependencies installed. It runs the launcher's own room test and an additional normal Play test using isolated accounts and save folders.
+To export this edition with Godot 4.5.2, run `tests/export_buildcade.ps1`. For the Windows and Linux packages, install their export templates and run `python tests/package_pc.py windows` and `python tests/package_pc.py linux`. For the Mac package, install the macOS export template and run `python tests/package_mac.py`. It puts `buildcade.json` beside `Fort.app`, never inside it. Keep `build/Buildcade/buildcade.json` next to `Fort.exe`. Fort now includes the native integration, so skip the older SDK example that patches the export source. For a packaged test with a local Buildcade checkout, run `tests/run_buildcade.ps1 -BuildcadePath <checkout>` with Go, Node and Buildcade's test dependencies installed. It runs the launcher's own room test and an additional normal Play test using isolated accounts and save folders.
 
 **Fort 40 · Hearth & Home** adds furnished cottages, the Gilded Stag tavern, personal beds and storage, fishing, kitchen gardens, brewing and stable families. Press **O** to furnish a room, go fishing or play music. Visit a station with **E**. [Controls and recipes](RELEASE_NOTES_40.md) · [In-game captures and test notes](design/hearth-review/art40/PLAYTEST.md)
 

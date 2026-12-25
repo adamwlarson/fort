@@ -90,9 +90,6 @@ var fallen:Array=[]
 var fx_frame:=-1
 var fx_count:=0
 var fx_numbers:=0
-var fx_ring:TorusMesh
-var fx_chip:BoxMesh
-var fx_materials:Dictionary={}
 var ready_votes: Dictionary = {}
 var revive_progress: Dictionary = {}
 var environment: Environment
@@ -649,7 +646,8 @@ func _advance_phase()->void:
 		director.finish()
 		director.forecast()
 		for id in enemies.keys():
-			if int(enemies[id].get("camp",-1))<0 and not FortEncounters.is_wild(int(enemies[id].get("camp",-1))) and enemies[id].kind!="Colossus":broadcast("recv_enemy_dead",[id])
+			if int(enemies[id].get("camp",-1))<0 and not FortEncounters.is_wild(int(enemies[id].get("camp",-1))) and enemies[id].kind not in ["Colossus","Kilnmaw"]:broadcast("recv_enemy_dead",[id])
+		expedition.maw.dawn()
 		broadcast("recv_phase",[false,wave,day_length()])
 		expedition.day_start()
 		roads.dawn()
@@ -1577,6 +1575,7 @@ func recv_enemy(id:int,kind:String,pos:Vector3,hp:float,camp:=-1,elite:="")->voi
 	if kind=="Thornshield":capsule.radius=.52;capsule.height=1.94
 	if kind=="Briarhound":capsule.radius=.46;capsule.height=1.08
 	if kind=="Colossus":capsule.radius=.9;capsule.height=5.4
+	if kind=="Kilnmaw":capsule.radius=.95;capsule.height=3.2
 	if kind in FortEncounters.CREATURES:capsule.radius=.6;capsule.height=1.6
 	if kind in FortEncounters.DRAGONS:capsule.radius=1.1;capsule.height=3.2
 	var animal:Dictionary=FortWildlife.SPECIES.get(kind,{})
@@ -1588,6 +1587,7 @@ func recv_enemy(id:int,kind:String,pos:Vector3,hp:float,camp:=-1,elite:="")->voi
 	if kind=="Chieftain":col.position.y=1.6
 	if kind in FortEncounters.Legion.KINDS:col.position.y=capsule.height*.5
 	if kind=="Colossus":col.position.y=2.7
+	if kind=="Kilnmaw":col.position.y=1.6
 	if kind in FortEncounters.DRAGONS:col.position.y=1.6
 	body.add_child(col)
 	var visual:=FortArt.make_enemy(kind)
@@ -1597,6 +1597,7 @@ func recv_enemy(id:int,kind:String,pos:Vector3,hp:float,camp:=-1,elite:="")->voi
 	bar.font_size=21
 	if kind=="Chieftain":bar.position.y=3.8
 	if kind=="Colossus":bar.position.y=6.1;bar.visibility_range_end=120
+	if kind=="Kilnmaw":bar.position.y=3.95;bar.visibility_range_end=90
 	if kind in FortEncounters.DRAGONS:bar.position.y=4.1;bar.visibility_range_end=70
 	body.add_child(bar)
 	enemies[id]={"node":body,"visual":visual,"label":bar,"kind":kind,"hp":hp,"max_hp":hp,"target":pos,"yaw":0.0,"attack":0.0,"stun":0.0,"taunt":-1,"speed":1.8 if kind=="Brute" else 2.7,"moving":false}
@@ -1604,6 +1605,7 @@ func recv_enemy(id:int,kind:String,pos:Vector3,hp:float,camp:=-1,elite:="")->voi
 		enemies[id].speed=3.7
 		bar.position.y=1.42
 	kiln.bind(enemies[id])
+	if kind=="Kilnmaw":enemies[id].merge({"speed":FortKilnmaw.SPEED,"might":2.2,"aim_height":1.7},true)
 	if kind=="Sapper":enemies[id].speed=8.1
 	if kind=="Prowler":enemies[id].speed=4.7
 	if kind=="Briarhart":enemies[id].speed=3.15;enemies[id].aim_height=1.14;bar.position.y=2.98
@@ -1615,7 +1617,7 @@ func recv_enemy(id:int,kind:String,pos:Vector3,hp:float,camp:=-1,elite:="")->voi
 		enemies[id].merge({"fauna":true,"speed":float(animal.speed),"aim_height":float(animal.height)*.55,"call_at":clock+randf_range(4.0,20.0)},true)
 		bar.position.y=float(animal.height)+.5;bar.font_size=16;bar.modulate=Color("#cfe6b8");bar.visibility_range_end=26
 	if clock>2.0:
-		if kind=="Colossus":sound.play_at("brute_roar",pos,6.0,.6,260.0)
+		if kind in ["Colossus","Kilnmaw"]:sound.play_at("brute_roar",pos,6.0,.6,260.0)
 		elif kind in ["Brute","Chieftain","Stonebear"]:sound.play_at("brute_roar",pos,-3.0,1.0,80.0)
 		elif kind in FortEncounters.DRAGONS:sound.play_at("dragon_roar",pos,2.0,1.0,140.0)
 		elif kind in ["Direwolf","Razorback","Prowler"]:sound.play_at("wolf",pos,-4.0)
@@ -1625,7 +1627,7 @@ func recv_enemy(id:int,kind:String,pos:Vector3,hp:float,camp:=-1,elite:="")->voi
 	if kind in FortEncounters.Legion.KINDS:encounters.legion.dress(enemies[id])
 	var rig:=FortPlayer.find_animation(visual)
 	if rig:rig.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	enemies[id].merge({"big":kind in ["Colossus","Chieftain"] or kind in FortEncounters.DRAGONS,"rigged":rig!=null,"anim":rig,"stride":1 if rig else 0,"pose":-1,"pose_at":0.0})
+	enemies[id].merge({"big":kind in ["Colossus","Chieftain","Kilnmaw"] or kind in FortEncounters.DRAGONS,"rigged":rig!=null,"anim":rig,"stride":1 if rig else 0,"pose":-1,"pose_at":0.0})
 	crowd.bind(enemy_root,enemies[id])
 
 ## Enemies by eight-metre cell, rebuilt at most once a frame when something asks who is near.
@@ -1679,6 +1681,7 @@ func _simulate_enemies(delta:float)->void:
 				body.move_and_collide(impulse*delta);e.impulse=impulse.move_toward(Vector3.ZERO,14*delta)
 			else:e.erase("impulse")
 		if e.kind=="Vargan" and e.has("briar_cast"):e.stun=0.
+		if e.kind=="Kilnmaw":e.stun=0.
 		if e.stun>0:
 			if e.has("legion"):encounters.legion.interrupt(id,e)
 			if e.has("vale_cast"):FortRaidcraft.Vale.interrupt(self,int(id),e)
@@ -1692,6 +1695,9 @@ func _simulate_enemies(delta:float)->void:
 		var kind:String=e.kind
 		if e.has("legion"):
 			encounters.legion.simulate(id,e,delta)
+			continue
+		if kind=="Kilnmaw" and expedition.maw.simulate(int(id),e,delta):
+			if ended:return
 			continue
 		if kind=="Colossus" or kind=="Hexer":
 			if expedition.simulate(e,delta):continue
@@ -1761,7 +1767,7 @@ func _simulate_guard(e:Dictionary,delta:float)->void:
 		if e.kind=="Chieftain":
 			if e.attack<=0:
 				e.attack=4.2;e.slam_at=clock+0.9
-				broadcast("recv_fx",[body.position+Vector3.UP*0.15,Color("#ee985b"),"SLAM / MOVE!","ability"])
+				broadcast("recv_fx",[body.position,Color("#ee985b"),"SLAM / MOVE!","ability"])
 		elif e.attack<=0:e.attack=1.2;_set_health(target.peer_id,target.health-12)
 	else:
 		var direction:=offset.normalized() if offset.length()>1 else Vector3.ZERO
@@ -1773,7 +1779,7 @@ func _simulate_guard(e:Dictionary,delta:float)->void:
 		e.slam_at=0
 		for p in players.values():
 			if p.health>0 and p.position.distance_to(body.position)<4.8:_set_health(p.peer_id,p.health-32)
-		broadcast("recv_fx",[body.position,Color("#ee985b"),"","hammer"])
+		broadcast("recv_fx",[body.position,Color("#ee985b"),"","hammer",Vector3(4.8,0,0)])
 
 func _steer_around_scenery(body:CharacterBody3D,direction:Vector3,id:int,enemy:Dictionary)->Vector3:
 	if int(enemy.get("avoid_revision",-1))!=navigation_revision:
@@ -1794,6 +1800,27 @@ func _steer_around_scenery(body:CharacterBody3D,direction:Vector3,id:int,enemy:D
 			enemy.avoid_direction=candidate
 			return candidate
 	return direction.rotated(Vector3.UP,side*PI*0.5)
+
+## Fort 56: the slow, telegraphed blows. [attack timer when the warning starts, when the blow
+## lands, seconds into the clip at which it connects]. The timer already travels to every machine.
+const CUE:={"Colossus":[6.3,4.5,.46],"Chieftain":[4.2,3.3,.40],"Stonebear":[4.,2.6,.46],"Razorback":[4.,2.6,.38],
+	"Hexer":[4.,2.6,.33],"Emberdrake":[6.,4.6,.42],"Frostwyrm":[6.,4.6,.42]}
+## How far to move the clip: draw back, hang there while the ground warns, and land with the hit.
+func _stroke(e:Dictionary,step:float)->float:
+	var cue:Array=CUE[e.kind]
+	var left:=float(e.attack)-float(cue[1])
+	var anim:AnimationPlayer=e.anim
+	if left<=0. or left>float(cue[0])-float(cue[1])+.05 or anim.current_animation!="Attack":return step
+	var strike:=.20
+	var held:=float(cue[2])-strike
+	var draw:=clampf((float(cue[0])-float(e.attack))/minf(.55,float(cue[0])-float(cue[1])-strike),0.,1.)
+	var want:=float(cue[2])-left if left<strike else held*(1.-(1.-draw)*(1.-draw))
+	return maxf(.0,want-anim.current_animation_position)
+
+## In the middle of a blow that has been warned of: being struck does not cut it short.
+func committed(e:Dictionary)->bool:
+	if CUE.has(e.kind) and e.attack>float(CUE[e.kind][1])-.35:return true
+	return e.kind=="Kilnmaw" and (FortKilnmaw.busy(e) or str(e.anim.current_animation).begins_with("Attack"))
 
 func _animate_enemies(delta:float)->void:
 	var remote:=not multiplayer.is_server()
@@ -1845,7 +1872,12 @@ func _animate_enemies(delta:float)->void:
 			# actor was shared. Resume at its actual phase and refresh cues now.
 			if was_shared:stride=1;e.pose_at=0.
 		# Skeletons are moved by hand: every frame up close, less often far off, not at all unseen.
-		if stride>0 and (frame+int(id))%stride==0 and clock>=float(e.get("hold",0.)):(e.anim as AnimationPlayer).advance(delta*stride)
+		if stride>0 and (frame+int(id))%stride==0 and clock>=float(e.get("hold",0.)):(e.anim as AnimationPlayer).advance(_stroke(e,delta*stride) if CUE.has(e.kind) else delta*stride)
+		if e.kind=="Kilnmaw":
+			FortKilnmaw.watch(self,e)
+			if FortKilnmaw.busy(e):
+				if e.has("clay"):kiln.pose(e,true,eye.distance_squared_to(body.position)<1600)
+				continue
 		# A rigged model only needs telling when what it is doing changes; a few times a second
 		# is enough to notice a finished swing. Hundreds of raiders make every frame count.
 		if pose==2 and e.pose!=2 and e.kind in ["Raider","EmberRunner"] and clock>=float(get_meta("foot_plant",0.0)):
@@ -1904,9 +1936,10 @@ func _damage_enemy(id:int,damage:float,knockback:=Vector3.ZERO,source:="player_d
 	if e.has("vale_cast") and damage>0:
 		if (e.vale_cast=="song" and source=="player_damage") or knockback.length_squared()>=1.0:
 			FortRaidcraft.Vale.interrupt(self,id,e)
+	if FortKilnmaw.exposed(e):damage*=2.
 	director.record(source,minf(e.hp,damage))
 	e.hp-=damage
-	var resistance:=.12 if e.kind in ["Colossus","Vargan"] or e.kind in FortEncounters.DRAGONS else (.4 if e.kind in ["Brute","Chieftain","Shieldguard","Stonebear","Thornshield"] else 1.0)
+	var resistance:=.12 if e.kind in ["Colossus","Vargan","Kilnmaw"] or e.kind in FortEncounters.DRAGONS else (.4 if e.kind in ["Brute","Chieftain","Shieldguard","Stonebear","Thornshield"] else 1.0)
 	e.impulse=(e.get("impulse",Vector3.ZERO)+knockback*5.0*resistance).limit_length(22)
 	broadcast("recv_enemy_hit",[id,e.hp,damage])
 	if e.get("fauna",false) and source!="buried":
@@ -1922,6 +1955,7 @@ func _damage_enemy(id:int,damage:float,knockback:=Vector3.ZERO,source:="player_d
 		if int(e.get("camp",-1))<0 and not FortEncounters.is_wild(int(e.get("camp",-1))):director.record("killed",1)
 		broadcast("recv_enemy_dead",[id,e.impulse])
 		if boss:expedition.boss_killed()
+		elif e.kind==FortKilnmaw.KIND:expedition.maw.fallen()
 
 func recv_enemy_hit(id:int,hp:float,amount:float)->void:
 	if not enemies.has(id):return
@@ -1929,17 +1963,23 @@ func recv_enemy_hit(id:int,hp:float,amount:float)->void:
 	crowd.release(enemies[id],clock)
 	if not reduced_flash:FortFire.hit(enemies[id],clock)
 	if enemies[id].get("fauna",false):sound.play_at("animal_hurt_large" if FortWildlife.SPECIES[enemies[id].kind].big else "animal_hurt_small",enemies[id].node.position+Vector3.UP*.5,-4.0,float(FortWildlife.SPECIES[enemies[id].kind].pitch))
-	elif randf()<.35:sound.play_at("enemy_hurt",enemies[id].node.position+Vector3.UP,-7.0,.75 if enemies[id].kind in ["Brute","Chieftain","Colossus","Stonebear"] else 1.0)
-	recv_fx(enemies[id].node.position+Vector3.UP*1.5,Color("#f5d3a0"),str(int(amount)),"hit")
+	elif randf()<.35:sound.play_at("enemy_hurt",enemies[id].node.position+Vector3.UP,-7.0,.75 if enemies[id].kind in ["Brute","Chieftain","Colossus","Stonebear","Kilnmaw"] else 1.0)
+	# On the side of the body the camera can see, not in the middle of it.
+	var spot:Vector3=enemies[id].node.position+Vector3.UP*(1.5 if not enemies[id].big else 2.)
+	var camera:=get_viewport().get_camera_3d()
+	if camera:
+		var toward:=camera.global_position-spot;toward.y=0
+		spot+=toward.normalized()*minf(toward.length()*.5,1.75 if enemies[id].big else (1.05 if enemies[id].kind=="Brute" else .45))
+	recv_fx(spot,Color("#f5d3a0"),str(int(amount)),"hit")
 	var visual:Node3D=enemies[id].visual
 	var anim:AnimationPlayer=enemies[id].anim
-	if anim and anim.has_animation("Hit"):anim.play("Hit",0.06)
+	if anim and anim.has_animation("Hit") and not committed(enemies[id]):anim.play("Hit",0.06)
 	var tween:=create_tween()
 	var previous:Tween=visual.get_meta("hit_tween") if visual.has_meta("hit_tween") else null
 	if previous and previous.is_valid():previous.kill()
 	var original:Vector3=visual.get_meta("hit_scale",visual.scale)
 	visual.set_meta("hit_scale",original);visual.set_meta("hit_tween",tween)
-	tween.tween_property(visual,"scale",original*Vector3(1.12,0.88,1.12),0.07)
+	tween.tween_property(visual,"scale",original*(Vector3(1.12,.88,1.12) if not enemies[id].big else Vector3(1.035,.965,1.035)),0.07)
 	tween.tween_property(visual,"scale",original,0.10)
 
 func recv_enemy_dead(id:int,push:=Vector3.ZERO)->void:
@@ -1950,10 +1990,11 @@ func recv_enemy_dead(id:int,push:=Vector3.ZERO)->void:
 	var anim:AnimationPlayer=enemies[id].anim
 	if enemies[id].has("vale_marker"):FortRaidcraft.Vale.clear_marker(enemies[id])
 	kiln.break_mask(self,enemies[id])
+	if enemies[id].kind==FortKilnmaw.KIND:FortKilnmaw._clear(enemies[id]);FortKilnmaw.perish(self,body)
 	# The fallen are no longer stepped by hand; let the engine finish the death clip.
 	if anim:anim.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
 	if anim and anim.has_animation("Death"):anim.play(FortStrike.death(anim,body.global_basis.z,push,id),0.08)
-	var big:bool=enemies[id].kind in ["Brute","Chieftain","Colossus","Stonebear","Emberdrake","Frostwyrm"]
+	var big:bool=enemies[id].kind in ["Brute","Chieftain","Colossus","Stonebear","Emberdrake","Frostwyrm","Kilnmaw"]
 	if enemies[id].get("fauna",false):sound.play_at(str(FortWildlife.SPECIES[enemies[id].kind].call),body.position+Vector3.UP*.5,-3.0,float(FortWildlife.SPECIES[enemies[id].kind].pitch)*.8)
 	else:sound.play_at("brute_roar" if big else "enemy_die",body.position+Vector3.UP,-5.0,.7 if big else 1.0)
 	var gone:Dictionary=enemies[id]
@@ -2036,6 +2077,7 @@ func recv_fx(pos:Vector3,color:Color,message:String,sfx:String,end:=Vector3.INF)
 		var growth:=get_node_or_null("Hearthhold/HearthGrowth")
 		if growth:FortCastleArt.Crown.reveal(growth)
 		FortCastleArt.Crown.salute(self,Vector3.UP*FortCastle.BASE,true)
+	if sfx.begins_with("maw_"):FortKilnmaw.fx(self,pos,end,message,sfx);return
 	if sfx.begins_with("vale_"):FortRaidcraft.Vale.fx(self,pos,end,message,sfx);return
 	if sfx.begins_with("wild_"):
 		if sfx in ["wild_fire","wild_ice"]:sound.play_at("dragon_roar",pos,1.0,1.0,110.0)
@@ -2064,6 +2106,7 @@ func recv_fx(pos:Vector3,color:Color,message:String,sfx:String,end:=Vector3.INF)
 		bolt.position=pos
 		add_child(bolt)
 		if pos.distance_to(end)>0.01:bolt.look_at(end)
+		FortBurst.streak(self,pos,end,color,.03 if sfx=="crossbow" else .05)
 		var tween:=create_tween()
 		tween.tween_property(bolt,"position",end,0.16)
 		tween.tween_callback(bolt.queue_free)
@@ -2088,38 +2131,22 @@ func recv_fx(pos:Vector3,color:Color,message:String,sfx:String,end:=Vector3.INF)
 		tween.tween_property(text,"position:y",pos.y+1.0,0.95)
 		tween.tween_property(text,"modulate:a",0.0,0.95)
 		tween.chain().tween_callback(text.queue_free)
-	if (distant or fx_count>10) and sfx!="ability":return
-	_ring(pos,color,4.0 if sfx=="ability" else 0.8,0.5)
-	if fx_count>4:return
-	if fx_chip==null:fx_chip=BoxMesh.new();fx_chip.size=Vector3.ONE*0.10
-	var chip_material:StandardMaterial3D=fx_materials.get(color)
-	if chip_material==null:
-		chip_material=Visuals.material(color);fx_materials[color]=chip_material
-	for i in 5:
-		var chip:=MeshInstance3D.new();chip.mesh=fx_chip;chip.material_override=chip_material;chip.position=pos
-		add_child(chip)
-		var dest:=pos+Vector3(randf_range(-0.8,0.8),randf_range(0.3,1.1),randf_range(-0.8,0.8))
-		var tween:=create_tween().set_parallel()
-		tween.tween_property(chip,"position",dest,0.35)
-		tween.tween_property(chip,"scale",Vector3.ONE*0.01,0.40)
-		tween.chain().tween_callback(chip.queue_free)
+	if sfx=="ability" or message=="FIELD TURRET":FortBurst.cast(self,pos,color,message);return
+	if distant or fx_count>10:return
+	match sfx:
+		"hit":FortBurst.hit(self,pos,color,clampf(.6+float(message.to_int())/90.,.75,1.7) if number else 1.)
+		"hammer":
+			# A blow that says how wide it was is a boss's; the rest are a dwarf's hammer.
+			if end.is_finite():FortBurst.slam(self,pos,end.x,color,1.15)
+			else:FortBurst.thump(self,pos,color)
+		"build","deposit","build_done","chest","heal","level_up":FortBurst.glint(self,pos,color)
+		"construction":FortBurst.dust(self,pos,1.1,.4,.6)
+		"siege_warning":FortBurst.wave(self,pos,1.6,color,.7,.7)
+		_:FortBurst.hit(self,pos,color,.9)
 
 func _ring(pos:Vector3,color:Color,radius:float,duration:float)->void:
-	if fx_ring==null:
-		fx_ring=TorusMesh.new();fx_ring.inner_radius=0.9;fx_ring.outer_radius=1;fx_ring.rings=24;fx_ring.ring_segments=6
-	var node:=MeshInstance3D.new()
-	node.mesh=fx_ring
-	var mat:=Visuals.material(Color(color,0.7))
-	mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	node.material_override=mat
-	node.position=pos+Vector3.UP*0.1
-	node.scale=Vector3.ONE*0.2
-	add_child(node)
-	var tween:=create_tween().set_parallel()
-	tween.tween_property(node,"scale",Vector3(radius,0.12,radius),duration)
-	tween.tween_property(mat,"albedo_color:a",0.0,duration)
-	tween.chain().tween_callback(node.queue_free)
+	if FortBurst.distant(self,pos):return
+	FortBurst.wave(self,pos+Vector3.UP*.04,radius,color,duration+.12,clampf(radius*.22,.22,1.))
 
 func personal(id:int,message:String)->void:
 	if id==multiplayer.get_unique_id():show_toast(message)
@@ -2203,6 +2230,7 @@ func objective_text()->String:
 		if not campaign.is_empty():return campaign
 	for e in enemies.values():
 		if e.kind=="Colossus":return "COLOSSUS / %d%% HEALTH\nDodge the slam. It does not retreat at dawn."%ceili(e.hp/e.max_hp*100)
+		if e.kind=="Kilnmaw":return "KILNMAW WALKS TONIGHT\nSidestep the charge, then strike the open furnace."
 	if is_night:return director.status()+"    ·    %d raiders"%director.count()
 	if p and p.position.length()>24:
 		var seconds:=ceili(p.position.length()/GameData.class_data(p.class_id).speed)

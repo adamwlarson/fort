@@ -683,7 +683,7 @@ func play_action(kind: String,step:=0) -> void:
 	if kind=="construct" and not is_instance_valid(work_hammer):
 		work_hammer=FortArt.asset("weapon_hammer");equipment.socket.add_child(work_hammer)
 	if animation_player:
-		var clip:="Axe_Swing"
+		var clip:="Axe_Swing";var start:=0.
 		animation_player.active=true
 		animation_player.speed_scale=1.65
 		if stance and STRIDE.has(animation_player.current_animation):stance.phase=animation_player.current_animation_position/animation_player.current_animation_length
@@ -705,13 +705,19 @@ func play_action(kind: String,step:=0) -> void:
 				trail.begin(windup-(.17 if power==3 else .13),windup+.09,power)
 		elif kind=="gather":clip="Gather";animation_player.speed_scale=1.0
 		elif kind in ["repair","construct"]:clip="Build";animation_player.speed_scale=1.0
-		elif kind=="ability":clip="Cast";animation_player.speed_scale=1.25;action_time=.8
+		elif kind=="ability":
+			clip="Cast";animation_player.speed_scale=1.25;action_time=.8
+			# Ground Slam is a blow, not a spell: down comes the weapon as the ground breaks.
+			if role_id==0 and animation_player.has_animation("Heavy_Swing"):
+				clip="Heavy_Swing";animation_player.speed_scale=1.5
+				start=float(FortStrike.CONTACT.Heavy_Swing)-FortBurst.SLAM_DELAY*1.5
+			elif role_id==2:clip="Build";animation_player.speed_scale=1.3
 		# In the saddle the same work is done seated, legs staying on the pony.
 		if FortMounts.riding(travel_mode):
 			if kind=="attack" and not GameData.ranged(weapon) and not animation_player.has_animation("Ride_"+clip):clip=FortStrike.clip(weapon,0)
 			if animation_player.has_animation("Ride_"+clip):clip="Ride_"+clip
 		animation_player.play(clip, 0.06)
-		animation_player.seek(0, true)
+		animation_player.seek(start, true)
 
 func equip_weapon(kind:String)->void:
 	if not GameData.WEAPONS.has(kind):return

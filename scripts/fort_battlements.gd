@@ -73,9 +73,4 @@ func heal(d:Dictionary,power:float)->void:
 	for i in mini(4,healed.size()):world.broadcast("recv_fx",[source,Color("#7ee9b7"),"","mend",healed[i]])
 
 static func mend_fx(parent:Node3D,source:Vector3,end:Vector3)->void:
-	for i in 3:
-		var mote:=Visuals.box(Vector3.ONE*.1,Color("#92ffd0"),source);parent.add_child(mote)
-		var tween:=parent.create_tween();tween.tween_interval(i*.1);tween.tween_property(mote,"position",end,.5)
-		tween.tween_property(mote,"scale",Vector3.ONE*.01,.12);tween.tween_callback(mote.queue_free)
-	var halo:=Visuals.cylinder(.25,.025,Color("#75cfa8"),end-Vector3.UP*.7);parent.add_child(halo)
-	var fade:=parent.create_tween();fade.tween_property(halo,"scale",Vector3.ONE*.01,.7);fade.tween_callback(halo.queue_free)
+	FortBurst.stream(parent,source,end,Color(.45,1.,.74))

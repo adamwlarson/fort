@@ -12,7 +12,7 @@ static var dwarf_palette:Dictionary = {}
 static var swarm_meshes:Dictionary = {}
 static var scene_cache:Dictionary = {}
 
-const KILN_CAST := {"Raider":"raider","Brute":"brute","EmberRunner":"emberrunner","Sapper":"sapper","Briarhart":"briarhart","Gloamwing":"gloamwing","Vargan":"vargan","Thornshield":"thornshield","Thornseer":"thornseer","Briarhound":"briarhound",
+const KILN_CAST := {"Raider":"raider","Kilnmaw":"kilnmaw","Brute":"brute","EmberRunner":"emberrunner","Sapper":"sapper","Briarhart":"briarhart","Gloamwing":"gloamwing","Vargan":"vargan","Thornshield":"thornshield","Thornseer":"thornseer","Briarhound":"briarhound",
 	"Prowler":"prowler","Shieldguard":"shieldguard","Hexer":"hexer","Cinderlobber":"cinderlobber","FireArcher":"firearcher","Ashwing":"ashwing","Bombwing":"bombwing"}
 static var kiln_paint:ShaderMaterial
 static var kiln_buildings:ShaderMaterial
@@ -476,7 +476,7 @@ static func animate_enemy(root: Node3D, time: float, attacking: bool, moving: bo
 		if attacking and not was_attacking and anim.has_animation("Attack"):
 			anim.play(_attack_clip(root,anim), 0.08)
 		var current:=str(anim.current_animation)
-		if (current=="Hit" or current.begins_with("Attack")) and anim.is_playing(): return
+		if (current=="Hit" or current.begins_with("Attack") or current in FortKilnmaw.CLIPS) and anim.is_playing(): return
 		var clip := "Walk" if moving else "Idle"
 		if anim.has_animation(clip):
 			if clip != "Attack": anim.get_animation(clip).loop_mode = Animation.LOOP_LINEAR

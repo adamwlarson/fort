@@ -2,7 +2,7 @@ extends RefCounted
 ## All extra raid effects are local. No gameplay RNG, network fields or lights per actor.
 const LIMIT:=96
 const MASK_HEIGHT:={"Brute":1.52,"Raider":1.15,"EmberRunner":.67,"Sapper":.97,"Briarhart":1.65,"Gloamwing":1.53,
-	"Prowler":1.36,"Shieldguard":1.33,"Hexer":1.5,"Cinderlobber":1.17,"FireArcher":1.38,"Ashwing":1.07,"Bombwing":1.04}
+	"Prowler":1.36,"Shieldguard":1.33,"Hexer":1.5,"Cinderlobber":1.17,"FireArcher":1.38,"Ashwing":1.07,"Bombwing":1.04,"Kilnmaw":2.7}
 ## These let fly on the first frame of the clip, so they glow while they get ready instead of after.
 const SHOOTERS:=["Cinderlobber","FireArcher","Bombwing","Ashwing"]
 const READY:=.7
@@ -76,23 +76,34 @@ func bind(e:Dictionary)->void:
 	if not surface:return
 	e.clay=surface
 	surface.material_override=FortArt.kiln_foe
+	# Chimneys as [x, height, z] on the model. The mantle bone runs Y along Blender +Z.
+	var chimneys:Array=[]
 	if e.kind=="Brute":
-		var rig:Skeleton3D=e.visual.find_children("*","Skeleton3D",true,false)[0]
-		var mantle:=BoneAttachment3D.new()
-		mantle.bone_name="mantle"
-		rig.add_child(mantle)
-		for side in [-1.,1.]:
-			var smoke:=MeshInstance3D.new()
-			smoke.name="KilnSmoke"
-			smoke.mesh=plume_mesh()
-			smoke.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			# The mantle bone starts .84 m up, Y along Blender +Z and Z toward the back.
-			var chimney:=Vector3(.359*side,1.78+side*.067,-.25)*1.32
-			smoke.position=rig.get_bone_global_rest(rig.find_bone("mantle")).affine_inverse()*chimney
-			mantle.add_child(smoke)
-			smoke.visible=false
-			if not e.has("smoke"):e.smoke=[]
-			e.smoke.append(smoke)
+		for side in [-1.,1.]:chimneys.append(Vector3(.359*side,1.78+side*.067,-.25)*1.32)
+	elif e.kind=="Kilnmaw":chimneys=[Vector3(-.22,1.80,-.13)*1.92,Vector3(.20,1.91,-.17)*1.92,Vector3(0,1.70,-.32)*1.92]
+	if chimneys.is_empty():return
+	var rig:Skeleton3D=e.visual.find_children("*","Skeleton3D",true,false)[0]
+	var mantle:=BoneAttachment3D.new()
+	mantle.bone_name="mantle"
+	rig.add_child(mantle)
+	var home:=rig.get_bone_global_rest(rig.find_bone("mantle")).affine_inverse()
+	e.smoke=[]
+	for chimney:Vector3 in chimneys:
+		var smoke:=MeshInstance3D.new()
+		smoke.name="KilnSmoke"
+		smoke.mesh=plume_mesh()
+		smoke.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		smoke.position=home*chimney
+		if e.kind=="Kilnmaw":smoke.scale=Vector3.ONE*1.7
+		mantle.add_child(smoke)
+		smoke.visible=false
+		e.smoke.append(smoke)
+	if e.kind=="Kilnmaw":
+		# One lamp for the furnace. There is never more than one Kilnmaw.
+		var lamp:=OmniLight3D.new()
+		lamp.name="Furnace";lamp.light_color=Color(1.,.52,.20);lamp.light_energy=1.7;lamp.omni_range=7.5;lamp.shadow_enabled=false
+		lamp.position=home*(Vector3(0,.90,.86)*1.92)
+		mantle.add_child(lamp)
 
 func pose(e:Dictionary,attacking:bool,close:bool)->void:
 	if not e.has("clay"):return
@@ -108,7 +119,7 @@ func break_mask(world:Node3D,e:Dictionary)->void:
 	var pos:Vector3=e.node.position
 	if not camera or camera.global_position.distance_squared_to(pos)>576 or not camera.is_position_in_frustum(pos+Vector3.UP):return
 	var h:float=MASK_HEIGHT.get(e.kind,e.get("aim_height",1.15))
-	var fragments:=FortParticles.emitter("Porcelain",10 if e.kind=="Brute" else 6,.54,chips)
+	var fragments:=FortParticles.emitter("Porcelain",(24 if e.kind=="Kilnmaw" else 10) if e.kind in ["Brute","Kilnmaw"] else 6,.54,chips)
 	fragments.one_shot=true
 	fragments.explosiveness=.99
 	fragments.position=pos+Vector3.UP*h+e.node.transform.basis.z*.43

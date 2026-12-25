@@ -122,8 +122,9 @@ func warning(w:FortWorld,id:int,kind:String,at:Vector3,remaining:float,heading:=
 	var ring:=TorusMesh.new()
 	ring.inner_radius=shape[1]-.105;ring.outer_radius=shape[1]+.04;ring.rings=64;ring.ring_segments=5
 	var edge:=MeshInstance3D.new();edge.mesh=ring;edge.material_override=hot;edge.position.y=.16;root.add_child(edge)
+	edge.hide()
+	if kind!="cross":FortBurst.rim(root,float(shape[1]),remaining)
 	if kind=="cross":
-		edge.hide()
 		for j in 4:
 			var ray:=Node3D.new();root.add_child(ray);ray.rotation.y=heading+j*PI*.5
 			for side in [-HALF_WIDTH,HALF_WIDTH]:
@@ -131,7 +132,7 @@ func warning(w:FortWorld,id:int,kind:String,at:Vector3,remaining:float,heading:=
 				line.material_override=hot;ray.add_child(line)
 	if kind=="crown":
 		var safe:=edge.duplicate() as MeshInstance3D
-		safe.scale=Vector3.ONE*float(shape[0])/float(shape[1]);safe.material_override=Visuals.material(JADE,.52,JADE)
+		safe.show();safe.scale=Vector3.ONE*float(shape[0])/float(shape[1]);safe.material_override=Visuals.material(JADE,.52,JADE)
 		root.add_child(safe)
 	var tag:=Visuals.label_3d(shape[3],JADE if kind=="crown" else Color("ffcb8a"),3.46 if kind!="thorn" else 2.15)
 	tag.font_size=21;tag.visibility_range_end=28.;root.add_child(tag)
