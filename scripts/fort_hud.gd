@@ -146,7 +146,7 @@ func _ready() -> void:
 	compass.size=Vector2(266,44);compass.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;compass.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	hints=label(null,Vector2(920,618),13,Color("#c8d0c6"))
 	hints.hide()
-	damage=ColorRect.new();damage.color=Color(0.7,0.05,0.01,0);damage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);damage.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(damage)
+	damage=ColorRect.new();damage.color=Color(0.7,0.05,0.01,0);damage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);damage.mouse_filter=Control.MOUSE_FILTER_IGNORE;damage.material=ShaderMaterial.new();damage.material.shader=preload("res://assets/shaders/hurt_edge.gdshader");add_child(damage)
 	map=FortMinimap.new();map.world=world;add_child(map)
 	menu_scrim=ColorRect.new()
 	menu_scrim.color=Color(0.015,0.035,0.04,0.6)

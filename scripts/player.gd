@@ -30,6 +30,40 @@ var step_contact:=KinematicCollision3D.new()
 var ability_cooldown := 0.0
 var attack_cooldown := 0.0
 var attack_buffer:=0.0
+## Fort 57: what the arms are doing. `move` is the running melee move, `charge` 0 to 1 while a heavy
+## is held (-1 otherwise), `dodge_time` what is left of a roll.
+var move:=""
+var charge:=-1.
+var dodge_time:=0.
+## One press kept from the middle of a swing: "light", "heavy" or "dodge".
+var queued:=""
+var queued_until:=0.
+var dodge_delay:=0.
+var roll_dir:=Vector3.ZERO
+var roll_left:=0.
+var glide_dir:=Vector3.ZERO
+var glide_left:=0.
+var glide_time:=0.
+var glide_length:=0.
+var quarry:={}
+## Seconds until the blow of the running clip; below zero it has landed.
+var contact_left:=0.
+var follow_speed:=1.
+## Where a stand-in clip stops while a heavy is held.
+var poised_at:=-1.
+var whole_body:=false
+var tumble:=false
+## Moves this machine showed before the host answered: [name, until].
+var foretold:Array=[]
+## Host: the chain, the charge and what a dodge is good for, on its own clock.
+var chain_move:=""
+var charge_from:=-1.
+var dodge_ready:=-1.
+var dodge_until:=-1.
+var dodge_paid:=true
+var leap_until:=-1.
+## A perfect dodge makes the next heavy a charged one until then.
+var counter_until:=-1.
 var rally_time := 0.0
 var down_time := 0.0
 var invulnerable := 0.0
@@ -106,8 +140,7 @@ var stats:Dictionary={}
 var stats_revision:=0
 var rune:=""
 var legacy_claims:=0
-## Fort 54: where this dwarf is in a chain of blows (host), and how a landed one feels (local).
-var chain_step:=0
+## Fort 54: where this dwarf is in a chain of blows, and how a landed one feels (local).
 var chain_until:=-1.
 var chain_weapon:=""
 var hold:=0.
@@ -274,7 +307,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("cycle_weapon"):world.cycle_weapon(self)
 	if event.is_action_pressed("build_mode"): world.toggle_build_mode()
 	if event.is_action_pressed("rotate_build"):
-		if world.pieces.plans.active:world.pieces.plans.rotation=(world.pieces.plans.rotation+1)&3
+		if not world.local_build_mode:pass
+		elif world.pieces.plans.active:world.pieces.plans.rotation=(world.pieces.plans.rotation+1)&3
 		else:world.build_rotation += PI / 4;world.pieces.turn+=1
 	if world.local_build_mode:
 		if event is InputEventKey and event.pressed and not event.echo:
@@ -293,9 +327,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("interact"):
 		world.player_interact(self)
 		interact_timer = 0.78
-	if event.is_action_pressed("attack"):
-		if not world.local_build_mode and attack_cooldown>0 and attack_cooldown<.15:attack_buffer=.16
-		_try_attack()
+	if event.is_action_pressed("dodge"):press("dodge")
+	if event.is_action_pressed("heavy"):press("heavy")
+	if event.is_action_pressed("attack") and FortMoves.melee(weapon) and mounted_ballista<0 and not world.local_build_mode:press("light")
+	elif event.is_action_pressed("attack"):
+		if dodge_time>0.:attack_buffer=dodge_time+.1 # a shot must not cut the roll short
+		else:
+			if not world.local_build_mode and attack_cooldown>0 and attack_cooldown<.15:attack_buffer=.16
+			_try_attack()
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode==KEY_V:world.construction.toggle_guide(self)
 		if event.physical_keycode==KEY_U:world.hud.hearth_menu.open_panel()
@@ -402,11 +441,13 @@ func wanted_lift(arm:SpringArm3D)->float:
 func _physics_process(delta: float) -> void:
 	attack_cooldown = maxf(0, attack_cooldown - delta)
 	attack_buffer=maxf(0,attack_buffer-delta)
+	dodge_delay=maxf(0.,dodge_delay-delta)
 	ability_cooldown = maxf(0, ability_cooldown - delta)
 	rally_time = maxf(0, rally_time - delta)
 	if hold<=0.:action_time = maxf(0, action_time - delta)
 	invulnerable = maxf(0, invulnerable - delta)
 	down_time = maxf(0, down_time - delta)
+	_tick_move(delta)
 	_animate(delta)
 	if boons.has("ice"):FortSmith.Wear.motion(self,delta)
 	# Glowcap Broth: a soft light that follows the dwarf.
@@ -453,7 +494,8 @@ func _physics_process(delta: float) -> void:
 		return
 	var can_act: bool = not world.menu_open and not world.ended and health > 0
 	if not Input.is_action_pressed("attack"):furnish_click=false
-	if can_act:
+	_fight(can_act)
+	if can_act and dodge_time<=0.:
 		interact_timer -= delta
 		repair_timer -= delta
 		if Input.is_action_pressed("interact") and interact_timer <= 0 and mounted_ballista < 0:
@@ -462,7 +504,7 @@ func _physics_process(delta: float) -> void:
 		if not world.kingdom.local() and world.hud.house.tool.kind=="" and Input.is_action_pressed("repair") and repair_timer <= 0:
 			world.player_repair(self)
 			repair_timer = 0.65
-		if not world.kingdom.local() and (Input.is_action_pressed("attack") or attack_buffer>0) and not world.local_build_mode and world.hud.house.tool.kind=="" and not furnish_click: _try_attack()
+		if (mounted_ballista>=0 or not FortMoves.melee(weapon)) and not world.kingdom.local() and (Input.is_action_pressed("attack") or attack_buffer>0) and not world.local_build_mode and world.hud.house.tool.kind=="" and not furnish_click: _try_attack()
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back") if can_act else Vector2.ZERO
 	var forward := aim_direction()
 	var right := Vector3(cos(look_yaw), 0, -sin(look_yaw))
@@ -482,7 +524,7 @@ func _physics_process(delta: float) -> void:
 		blink_delay=3.
 		blink_time=.17
 		world.request_action("forge_blink",{})
-	if action_time > 0 and travel_mode == 0: speed *= .7 if action_kind=="attack" else .5
+	if travel_mode==0:speed*=pace()
 	if FortCooking.has(self,"fleet"): speed *= 1.15
 	if travel_mode>=FortMounts.HART:speed=minf(speed,26.)
 	# Wading through a lake is slower going than the meadow.
@@ -499,8 +541,10 @@ func _physics_process(delta: float) -> void:
 		# Sweep the whole stride through move_and_slide so solid walls stop the blink.
 		velocity.x=direction.x*23.
 		velocity.z=direction.z*23.
-	velocity.x = move_toward(velocity.x, direction.x * speed, 32.0 * delta)
-	velocity.z = move_toward(velocity.z, direction.z * speed, 32.0 * delta)
+	var carried:=_carry(delta,direction,speed)
+	if not carried:
+		velocity.x = move_toward(velocity.x, direction.x * speed, 32.0 * delta)
+		velocity.z = move_toward(velocity.z, direction.z * speed, 32.0 * delta)
 	var frozen:=FortSmith.Wear.on_ice(self)
 	coyote_time = 0.12 if is_on_floor() or frozen else maxf(0, coyote_time - delta)
 	jump_buffer = maxf(0, jump_buffer - delta)
@@ -512,7 +556,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y = move_toward(velocity.y, 6.8, 22.0 * delta)
 	else:
 		velocity.y -= 24.0 * delta
-		if jump_buffer > 0 and coyote_time > 0 and can_act:
+		if jump_buffer > 0 and coyote_time > 0 and can_act and roll_left<=.1:
 			velocity.y = 8.3
 			jump_buffer = 0
 			coyote_time = 0
@@ -524,6 +568,7 @@ func _physics_process(delta: float) -> void:
 		var stepped:=position.y>before.y+.02
 		var grounded:=is_on_floor()
 		move_and_slide()
+		if glide_left>0. and is_on_wall():glide_left=0.
 		var lift:=position.y-before.y
 		if (stepped and lift>0.) or (grounded and is_on_floor() and lift<-.14 and get_floor_normal().y>.98):
 			var lag:=clampf(step_camera_offset+lift,-.34,.34)
@@ -551,7 +596,7 @@ func _physics_process(delta: float) -> void:
 		if fall_retry<=0:
 			fall_retry=.75;world.send_movement(position,visual_root.rotation.y,velocity);world.request_action("unstuck_fall")
 	else:fall_retry=0
-	if aiming():visual_root.rotation.y=lerp_angle(visual_root.rotation.y,atan2(forward.x,forward.z),1-exp(-18*delta))
+	if aiming() or charge>=0.:visual_root.rotation.y=lerp_angle(visual_root.rotation.y,atan2(forward.x,forward.z),1-exp(-18*delta))
 	elif direction.length_squared() > 0.01 and action_time <= 0:
 		visual_root.rotation.y = lerp_angle(visual_root.rotation.y, atan2(direction.x, direction.z), 1.0 - exp(-16.0 * delta))
 	if riding and absf(angle_difference(horse_heading,visual_root.rotation.y))>.0001:
@@ -596,6 +641,7 @@ func _animate(delta: float) -> void:
 		mount_visual.visible=health>0
 		if health<=0:visual_root.position=Vector3.ZERO
 	if health<=0:
+		if move!="" or charge>=0. or dodge_time>0.:stand_down()
 		if stance:stance.weight=0.;stance.active=false
 		if not animation_player.current_animation in ["Fall","Downed"]:
 			animation_player.speed_scale=1.0
@@ -614,14 +660,18 @@ func _animate(delta: float) -> void:
 	dwarf_visual.rotation.z=turn_weight
 	dwarf_visual.rotation.x=landing*.115
 	landing=move_toward(landing,0.,delta*5.)
+	if tumble:_tumble()
+	# Once a big swing has landed, setting off again ends it instead of sliding along in its pose.
+	if move!="" and whole_body and contact_left<-.24 and speed>2.6:action_time=0.;move=""
 	var base_speed:float=GameData.class_data(class_id).speed
 	sprinting=speed>base_speed*(1.10 if sprinting else 1.19)
-	if stance and (action_time>0 or stance.weight>0.):
+	var charging:=charge>=0.
+	if stance and (action_time>0 or charging or stance.weight>0.):
 		var gait:="March" if GameData.ranged(weapon) or weapon=="Pike" else ("Run" if sprinting else "Walk")
-		var going:=action_time>0 and speed>.6 and not riding and not airborne
+		var going:=(action_time>0 or charging) and not whole_body and speed>.6 and not (glide_left>0. and is_local_player() and _wish()==Vector3.ZERO) and not riding and not airborne
 		var ahead:=(visual_root.basis*presentation.basis).inverse()*Vector3(visual_velocity.x,0,visual_velocity.z)
 		stance.drive(animation_player,gait,ahead,speed/float(STRIDE[gait]),going,0. if hold>0. else delta)
-	if action_time>0:return
+	if action_time>0 or charging:return
 	var prev:=animation_player.current_animation
 	var moving:=speed>(.22 if STRIDE.has(prev) else .59) if is_local_player() else remote_moving
 	var clip:="Idle"
@@ -675,8 +725,284 @@ func _try_attack() -> void:
 func jolt(amount:float)->void:
 	if is_local_player() and FortGraphics.shake:trauma=maxf(trauma,minf(1.,amount))
 
-func play_action(kind: String,step:=0) -> void:
+## Left, right or dodge was pressed: now if the arms are free, otherwise as soon as they are.
+func press(kind:String)->void:
+	if world.local_build_mode or world.menu_open or mounted_ballista>=0 or world.kingdom.local() or world.hud.house.tool.kind!="":return
+	if kind=="dodge":
+		if FortMounts.riding(travel_mode) or world.vaults.local():return
+		if not _dodge():queued=kind;queued_until=world.clock+.4
+		return
+	if not FortMoves.melee(weapon):return
+	if charge>=0.:
+		if kind!="light":return
+		_call_off()
+	if attack_cooldown>0.:queued=kind;queued_until=world.clock+1.2
+	elif kind=="light":_strike(false,0.)
+	else:_heavy(true)
+
+## The local player's arms, every physics frame: buffered presses, held buttons and the charge.
+func _fight(can_act:bool)->void:
+	if not can_act or world.local_build_mode or mounted_ballista>=0 or world.kingdom.local() or world.hud.house.tool.kind!="":
+		queued=""
+		if charge>=0.:_call_off()
+		return
+	if queued!="" and world.clock>queued_until:queued=""
+	if queued=="dodge" and _dodge():queued=""
+	if not FortMoves.melee(weapon) or FortMounts.riding(travel_mode) and charge>=0.:
+		if charge>=0.:_call_off()
+		return
+	var held:=Input.is_action_pressed("heavy")
+	if charge>=0.:
+		if not held:_strike(true,charge)
+		return
+	if attack_cooldown>0.:return
+	if queued=="heavy":queued="";_heavy(held)
+	elif queued=="light" or (Input.is_action_pressed("attack") and not furnish_click):_strike(false,0.)
+
+## Only a smash is worth holding. In a running chain, after a perfect dodge or on a quick tap the
+## heavy comes at once.
+func _heavy(held:bool)->void:
+	if held and not FortMounts.riding(travel_mode) and world.clock>counter_until and FortStrike.upcoming(self,world.clock,true)=="smash":
+		if not multiplayer.is_server():start_charge()
+		world.request_action("charge",{"on":true})
+	else:_strike(true,0.)
+
+func _call_off()->void:
+	# The request first: on the host it still has to find a charge to end.
+	world.request_action("charge",{"on":false})
+	stop_charge()
+
+func _strike(heavy:bool,held:float)->void:
+	if attack_cooldown>0. or health<=0:return
+	if queued!="dodge":queued=""
+	heavy=heavy and not FortMounts.riding(travel_mode)
+	var next:=FortStrike.upcoming(self,world.clock,heavy)
+	if heavy and world.clock<=counter_until:held=1.
+	if heavy:counter_until=minf(counter_until,world.clock+.01)
+	var dir:=aim_direction()
+	quarry={}
+	if not FortMounts.riding(travel_mode):
+		quarry=FortStrike.quarry(world,self,dir,next)
+		if not quarry.is_empty():
+			var toward:=Vector3(quarry.at.x-position.x,0,quarry.at.z-position.z)
+			if toward.length()>.05:dir=toward.normalized()
+	face(dir)
+	attack_cooldown=FortStrike.rest(self,next)
+	var windup:=FortMoves.windup(weapon,next)
+	if not multiplayer.is_server():
+		# The swing starts with the click. The host's answer only corrects its timing.
+		foretell(next);FortStrike.remember(self,world.clock,next)
+		start_move(next,windup,held)
+	world.request_action("attack",{"direction":dir,"heavy":heavy,"charge":held})
+	_lunge(dir,next,windup)
+
+func _lunge(dir:Vector3,next:String,windup:float)->void:
+	glide_left=0.
+	if FortMounts.riding(travel_mode) or coyote_time<=0. or _wish().dot(dir)<-.3:return
+	var length:=FortStrike.step(self,next)
+	if quarry.is_empty():
+		# With nobody there only the big swings carry forward, and only if the player is moving.
+		if int(FortMoves.MOVES[next].power)<2 or _wish()==Vector3.ZERO:return
+		length*=.6
+	else:length=clampf(_room(),0.,length)
+	if length<.05:return
+	glide_dir=dir;glide_length=length;glide_time=windup;glide_left=windup
+
+## How far there is to go before the target is an arm's length away.
+func _room()->float:
+	var at:=FortStrike.whereabouts(world,quarry)
+	if not at.is_finite():return 0.
+	return Vector2(at.x-position.x,at.z-position.z).length()-float(quarry.body)-FortStrike.GAP
+
+## Where the player is steering, on the ground.
+func _wish()->Vector3:
+	var input:=Input.get_vector("move_left","move_right","move_forward","move_back")
+	return Vector3(input.x,0,input.y).rotated(Vector3.UP,look_yaw).normalized() if input.length()>.1 else Vector3.ZERO
+
+func _dodge()->bool:
+	if health<=0 or dodge_delay>0. or coyote_time<=0. or mounted_ballista>=0 or FortMounts.riding(travel_mode) or world.vaults.local() or world.kingdom.local():return false
+	var way:=_wish();var back:=way==Vector3.ZERO
+	if back:way=-visual_root.basis.z
+	dodge_delay=float(FortMoves.DODGE.cooldown)
+	if not GameData.ranged(weapon):attack_cooldown=float(FortMoves.DODGE.strike)
+	if not multiplayer.is_server():
+		foretell("dodge");start_dodge(way,back)
+	world.request_action("dodge",{"direction":way,"back":back})
+	return true
+
+## Roll and lunge take over the feet. Both go through move_and_slide, so walls stop them.
+func _carry(delta:float,direction:Vector3,speed:float)->bool:
+	if roll_left>0.:
+		var time:=float(FortMoves.DODGE.time)
+		var a:=1.-roll_left/time
+		roll_left=maxf(0.,roll_left-delta)
+		var b:=1.-roll_left/time
+		# Off the mark fast, easing out into a walk.
+		var pace_now:=((1.7*b-.7*b*b)-(1.7*a-.7*a*a))*float(FortMoves.DODGE.distance)/delta
+		velocity.x=roll_dir.x*pace_now;velocity.z=roll_dir.z*pace_now
+		return true
+	if glide_left<=0.:return false
+	if move=="" or direction.dot(glide_dir)<-.3:glide_left=0.;return false
+	var from:=1.-glide_left/glide_time
+	glide_left=maxf(0.,glide_left-delta)
+	var to:=1.-glide_left/glide_time
+	var go:=glide_length*.5*(cos(PI*from)-cos(PI*to))
+	if not quarry.is_empty():go=clampf(_room(),0.,go)
+	# Sideways steering still counts; walking on into the target does not.
+	var side:=direction-glide_dir*direction.dot(glide_dir)
+	var wanted:=glide_dir*go/delta+side*speed*.6
+	if is_on_floor() and not FortStrike.footing(world,position+glide_dir*(go+.45)):
+		glide_left=0.;wanted=Vector3.ZERO
+	velocity.x=wanted.x;velocity.z=wanted.z
+	return true
+
+## Swinging slows the feet, it does not stop them.
+func pace()->float:
+	if charge>=0.:return .5
+	if action_time<=0.:return 1.
+	if move=="":return .7 if action_kind in ["attack","dodge"] else .5
+	var after:=clampf(-contact_left/.25,0.,1.)
+	return lerpf(.35 if whole_body else .75,.92,after)
+
+func face(way:Vector3)->void:
+	if Vector2(way.x,way.z).length()<.01:return
+	visual_root.rotation.y=atan2(way.x,way.z)
+	target_yaw=visual_root.rotation.y
+
+# ------------------------------------------------------------------ shown on every machine
+func foretell(what:String)->void:
+	foretold.append([what,world.clock+1.])
+	if foretold.size()>6:foretold.pop_front()
+
+## Has this machine already shown what the host is announcing?
+func foreseen(what:String)->bool:
+	while not foretold.is_empty() and world.clock>foretold[0][1]:foretold.pop_front()
+	for i in foretold.size():
+		if foretold[i][0]!=what:continue
+		foretold=foretold.slice(i+1)
+		return true
+	return false
+
+## The host turned a swing or roll down: carry on from where it says this dwarf is.
+func corrected(data:Dictionary)->void:
+	foretold.clear()
+	chain_move=str(data.move);chain_weapon=weapon;chain_until=world.clock+float(data.chain)
+	attack_cooldown=maxf(attack_cooldown,float(data.wait));dodge_delay=maxf(dodge_delay,float(data.dodge))
+
+## The host's blow lands `windup` seconds from now: slow the predicted swing down to meet it.
+func settle(windup:float)->void:
+	if move=="" or contact_left<=0. or not foretold.is_empty() or not animation_player:return
+	animation_player.speed_scale=maxf(.3,animation_player.speed_scale*contact_left/maxf(.05,windup))
+	action_time+=windup-contact_left
+	contact_left=windup
+
+func start_charge()->void:
+	if health<=0 or charge>=0.:return
+	charge=0.;poised_at=-1.;move="";action_time=0.;action_kind="attack";whole_body=false;tumble=false;hold=0.
+	if not animation_player:return
+	var clip:=FortMoves.charge_clip(weapon)
+	animation_player.active=true
+	_keep_step()
+	if animation_player.has_animation(clip):
+		animation_player.speed_scale=1.
+		animation_player.play(clip,.1)
+	else:
+		# Without the held pose: draw back into the start of the big swing and stay there.
+		clip=FortMoves.playable(animation_player,weapon,"smash")
+		animation_player.play(clip,.1)
+		animation_player.seek(0.,true)
+		animation_player.speed_scale=1.6
+		poised_at=float(FortMoves.CONTACT[clip])*.62
+
+func stop_charge()->void:
+	charge_from=-1.
+	if charge<0.:return
+	charge=-1.
+	if animation_player and animation_player.speed_scale==0.:animation_player.speed_scale=1.
+	FortFlair.charging(world,self,-1.)
+
+func start_move(next:String,windup:float,charged:float)->void:
+	if health<=0:return
+	stop_charge()
+	move=next;action_kind="attack";hold=0.;roll_left=0.;dodge_time=0.;tumble=false
+	windup=maxf(.05,windup);contact_left=windup
+	action_time=maxf(windup+.2,FortMoves.rest(weapon,next)+.1)
+	if animation_player:
+		var clip:=FortMoves.playable(animation_player,weapon,next,FortMounts.riding(travel_mode))
+		var contact:=float(FortMoves.CONTACT[clip.trim_prefix("Ride_")])
+		var length:=animation_player.get_animation(clip).length
+		animation_player.active=true
+		_keep_step()
+		whole_body=clip in FortMoves.WHOLE_BODY
+		# The blade arrives when the host resolves the blow, whatever the weapon's weight. A clip that
+		# draws back for much longer than that starts part of the way in instead of racing.
+		var start:=maxf(0.,contact-windup*2.2)
+		animation_player.speed_scale=(contact-start)/windup
+		follow_speed=clampf(contact/windup,.85,1.9)
+		action_time=minf(action_time,windup+(length-contact)/follow_speed)
+		animation_player.play(clip,.06)
+		animation_player.seek(start,true)
+	FortFlair.swing(world,self,next,windup,charged)
+
+## `seconds` is how long the body takes; the dungeons' own dodge is quicker.
+func start_dodge(way:Vector3,back:bool,seconds:=0.)->void:
+	if health<=0:return
+	stop_charge()
+	if way.length_squared()<.01:way=visual_root.basis.z
+	way=Vector3(way.x,0,way.z).normalized()
+	move="";hold=0.;glide_left=0.;whole_body=true;contact_left=0.
+	chain_until=-1.
+	if seconds<=0.:seconds=float(FortMoves.DODGE.time)
+	dodge_time=seconds;action_time=seconds;action_kind="dodge"
+	roll_dir=way;roll_left=float(FortMoves.DODGE.time)
+	face(-way if back else way)
+	if animation_player:
+		var clip:="Backstep" if back else "Roll"
+		animation_player.active=true
+		tumble=not animation_player.has_animation(clip)
+		animation_player.speed_scale=1.
+		if not tumble:animation_player.speed_scale=animation_player.get_animation(clip).length/seconds
+		animation_player.play("Air" if tumble else clip,.05)
+		if not tumble:animation_player.seek(0.,true)
+		tumble=tumble and not back
+	FortFlair.dodge(world,self,way)
+
+## A roll for a dwarf file without one: the body turns over once about its middle.
+func _tumble()->void:
+	if dodge_time<=0.:
+		tumble=false;dwarf_visual.position=Vector3.ZERO;return
+	var turn:=TAU*smoothstep(0.,1.,1.-dodge_time/float(FortMoves.DODGE.time))
+	dwarf_visual.rotation.x=turn
+	dwarf_visual.position=Vector3(0,.55,0)-Basis(Vector3.RIGHT,turn)*Vector3(0,.55,0)
+
+## Everything the arms were doing ends here: a teleport, a fall, another weapon.
+func stand_down()->void:
+	stop_charge()
+	if move!="" or dodge_time>0.:action_time=0.
+	move="";queued="";dodge_time=0.;roll_left=0.;glide_left=0.;whole_body=false;quarry={}
+	if tumble:tumble=false;dwarf_visual.position=Vector3.ZERO;dwarf_visual.rotation.x=0.
+
+func _keep_step()->void:
+	if stance and STRIDE.has(animation_player.current_animation):stance.phase=animation_player.current_animation_position/animation_player.current_animation_length
+
+func _tick_move(delta:float)->void:
+	dodge_time=maxf(0.,dodge_time-delta)
+	if charge>=0.:
+		charge=minf(1.,charge+delta/FortMoves.CHARGE_TIME)
+		if poised_at>=0. and animation_player and animation_player.current_animation_position>=poised_at:
+			poised_at=-1.;animation_player.speed_scale=0.
+		FortFlair.charging(world,self,charge)
+	if move=="":return
+	if hold<=0.:
+		var before:=contact_left
+		contact_left-=delta
+		if before>0. and contact_left<=0. and animation_player:animation_player.speed_scale=follow_speed
+	if action_time<=0.:move="";whole_body=false
+
+func play_action(kind: String) -> void:
 	if health <= 0: return
+	if kind=="attack" and FortMoves.melee(weapon):start_move("light1",FortMoves.windup(weapon,"light1"),0.);return
+	stand_down()
 	action_time = 0.70
 	action_kind=kind
 	hold=0.
@@ -686,23 +1012,10 @@ func play_action(kind: String,step:=0) -> void:
 		var clip:="Axe_Swing";var start:=0.
 		animation_player.active=true
 		animation_player.speed_scale=1.65
-		if stance and STRIDE.has(animation_player.current_animation):stance.phase=animation_player.current_animation_position/animation_player.current_animation_length
-		if kind=="attack" and GameData.ranged(weapon):
+		_keep_step()
+		if kind=="attack":
 			action_time=GameData.WEAPONS[weapon].cooldown
 			clip="Shoot";animation_player.speed_scale=1.05/action_time
-		elif kind=="attack":
-			var power:=FortStrike.power(weapon,step)
-			var windup:=FortStrike.windup(weapon,step)
-			clip=FortStrike.clip(weapon,step)
-			if not animation_player.has_animation(clip):clip=FortStrike.clip(weapon,0)
-			if weapon=="Pike":action_time=.85
-			elif power==3:action_time=float(GameData.WEAPONS[weapon].cooldown)-.07
-			elif power==2:action_time=.76
-			# The blade arrives when the host resolves the blow, whatever the weapon's weight.
-			animation_player.speed_scale=float(FortStrike.CONTACT[clip])/maxf(.1,windup)
-			if DisplayServer.get_name()!="headless" and position.distance_squared_to(world.local_player().position if world.local_player() else position)<1600.:
-				if not trail:trail=FortTrail.attach(self)
-				trail.begin(windup-(.17 if power==3 else .13),windup+.09,power)
 		elif kind=="gather":clip="Gather";animation_player.speed_scale=1.0
 		elif kind in ["repair","construct"]:clip="Build";animation_player.speed_scale=1.0
 		elif kind=="ability":
@@ -710,11 +1023,10 @@ func play_action(kind: String,step:=0) -> void:
 			# Ground Slam is a blow, not a spell: down comes the weapon as the ground breaks.
 			if role_id==0 and animation_player.has_animation("Heavy_Swing"):
 				clip="Heavy_Swing";animation_player.speed_scale=1.5
-				start=float(FortStrike.CONTACT.Heavy_Swing)-FortBurst.SLAM_DELAY*1.5
+				start=float(FortMoves.CONTACT.Heavy_Swing)-FortBurst.SLAM_DELAY*1.5
 			elif role_id==2:clip="Build";animation_player.speed_scale=1.3
 		# In the saddle the same work is done seated, legs staying on the pony.
 		if FortMounts.riding(travel_mode):
-			if kind=="attack" and not GameData.ranged(weapon) and not animation_player.has_animation("Ride_"+clip):clip=FortStrike.clip(weapon,0)
 			if animation_player.has_animation("Ride_"+clip):clip="Ride_"+clip
 		animation_player.play(clip, 0.06)
 		animation_player.seek(start, true)
@@ -725,6 +1037,7 @@ func equip_weapon(kind:String)->void:
 	if kind=="Hammer" and "Embermaul" in relics:asset_key="embermaul"
 	if kind=="Crossbow" and "Stormstring" in relics:asset_key="stormstring"
 	if kind==weapon and asset_key==weapon_asset_key:return
+	if world and kind!=weapon:stand_down()
 	weapon=kind
 	weapon_asset_key=asset_key
 	if is_instance_valid(weapon_visual):
@@ -757,6 +1070,7 @@ func _update_equipment_visibility()->void:
 
 func set_travel_mode(mode: int) -> void:
 	if travel_mode==mode or mode<0 or mode>=FortMounts.MODELS.size():return
+	stand_down()
 	mount.reset()
 	travel_mode=mode
 	var riding:=FortMounts.riding(mode)

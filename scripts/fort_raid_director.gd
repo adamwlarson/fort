@@ -25,7 +25,7 @@ var revision:=0
 ## Fort 31: raid multiplier from the size of the fort, fixed at dusk.
 var power:=1.0
 var fort_strength:=0.0
-## Fort 56: smaller on the night Kilnmaw walks in with it.
+## Fort 56: smaller on the night Kilnmaw walks in with it. Fort 57: and on another try at a lost night.
 var share:=1.0
 var metrics:Dictionary={}
 var opening:=false
@@ -69,7 +69,7 @@ func packet(index:int)->int:
 func start()->void:
 	active=true;night=world.wave;crew=clampi(world.players.size(),1,GameData.MAX_PLAYERS);hearth=world.hearth_level
 	fort_strength=FortBalance.strength(world);power=FortBalance.pressure(fort_strength,hearth)
-	share=world.expedition.maw.share(night) if world.expedition else 1.0
+	share=(world.expedition.maw.share(night) if world.expedition else 1.0)*world.retry.mercy()
 	opening=night==1 and hearth==1
 	first_reach=-1;runners=0;last_damage=-100;next_scan=0;next_crew=0
 	duration=world.phase_time;elapsed=0;total=planned_budget();spent=0

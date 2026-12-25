@@ -62,7 +62,7 @@ Run these with Blender 5.2, for example `blender -b --factory-startup -P art_sou
 - `kiln/build.py`: the raider, brute, sapper and ember runner. `thieves.py` holds their animation and `falls()`, the face-down, backward and spinning deaths every raider shares.
 - `kiln/kilnmaw.py`: Kilnmaw, the night three boss, and its clips. `Slam` lands on frame 32, `Lob` lets go on 22 and `Death` bursts on 30; `scripts/fort_kilnmaw.gd` uses those times.
 - `kiln/blackthorn.py`: names after `--` rebuild only those raiders and leave the buildings alone.
-- `kiln/arms.py`: the dwarves' swings, written into the eight `kiln_dwarf_*` models. `grips.json` holds the weapon grips it aims with.
+- `kiln/arms.py` and `kiln/swings.py`: the dwarves' swings, finishers, roll and backstep, written into the eight `kiln_dwarf_*` models. `grips.json` holds the weapon grips it aims with.
 
 After changing a raider's body, walk or idle, run `tests/bake_crowd41.gd` so distant crowds match. After changing a mineral, run `tests/bake_props54.gd`. A melee clip's blow has to land on frame 8, when the game resolves the hit.
 

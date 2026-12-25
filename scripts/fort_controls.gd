@@ -18,13 +18,14 @@ func _ready()->void:
 		["Mouse","Look and aim"],
 		["Space","Jump or hold for the jetpack"],
 		["P   /   T","Mounts or cycle travel gear"],
-		["L   /   Q","Dungeon gates or arena dodge"],
 		["M","Cycle local, regional and world maps"],
-		["N   /   O","Field journal or Hearth & Home"],
+		["N   /   O   /   L","Journal, home or dungeon gates"],
 		["I   /   Tab","The Great Forge or character sheet"]])
 	section(left,"DEFEND THE HEARTH",[
-		["Left click","Hold to attack or fire"],
-		["Right click","Aim a ranged weapon"],
+		["Left click","Light blows or fire, hold to repeat"],
+		["Right click","Heavy blow, hold to charge, or aim"],
+		["Q   /   Ctrl","Dodge. Slip a blow to charge a heavy"],
+		["L L R   /   L L L R","Launch raiders or class finisher"],
 		["C   /   Wheel","Switch equipment"],
 		["F","Use your class ability"],
 		["Middle click","Call for help"],

@@ -56,6 +56,8 @@ var probes:Dictionary={}
 var pings:Dictionary={}
 var probe_at:=0
 var snapshot_sequence:=0
+## Counts restarts, so a guest's late "ready" from the land before is not taken for this one.
+var session:=0
 var snapshots:=FortSnapshots.new()
 
 func _probe_crew(now:int)->void:
@@ -825,13 +827,18 @@ func _launch_from_lobby()->void:
 	entry_seed=int(pending_save.world.expedition.seed) if not pending_save.is_empty() else randi()
 	entry_tier=int(pending_save.world.hearth_level) if not pending_save.is_empty() else 1
 	for id in player_info:
-		if id!=1:begin_remote.rpc_id(id,player_info,entry_seed,entry_tier)
-	if not await _stage_world(entry_seed,1):return
+		if id!=1:begin_remote.rpc_id(id,player_info,entry_seed,entry_tier,session)
+	await _raise()
+
+## The host's side of the curtain: build the land, unpack `pending_save`, let everyone in.
+func _raise()->bool:
+	if not await _stage_world(entry_seed,1):return false
 	_install_stage()
 	_start_party(false)
 	for peer_id in waiting.keys():_send_arrival(peer_id)
 	waiting.clear()
 	_reveal()
+	return true
 
 func _stage_world(seed_value:int,tier:int)->bool:
 	entry=FortEntry.new()
@@ -952,9 +959,10 @@ func _start_party(invite:bool)->void:
 	# dwarf, once that peer has finished loading the terrain.
 	for id in player_info:
 		if id == 1:continue
-		if invite:begin_remote.rpc_id(id,player_info,world.expedition.seed_value,world.hearth_level)
+		if invite:begin_remote.rpc_id(id,player_info,world.expedition.seed_value,world.hearth_level,session)
 	if not resuming:world.configure_opening_day(player_info.size())
 	if not resuming and not "--fort-test" in OS.get_cmdline_user_args():world.pieces.starter()
+	world.retry.keep()
 
 func _safe_name() -> String:
 	var value := name_edit.text.strip_edges().left(18)
@@ -988,14 +996,14 @@ func register_player(display_name:String, class_id:int) -> void:
 	if info.name.is_empty():info.name = "Nameless Dwarf"
 	player_info[peer_id] = info
 	if is_instance_valid(world):
-		begin_remote.rpc_id(peer_id,player_info,world.expedition.seed_value,world.hearth_level)
+		begin_remote.rpc_id(peer_id,player_info,world.expedition.seed_value,world.hearth_level,session)
 	elif is_instance_valid(staging):
-		begin_remote.rpc_id(peer_id,player_info,entry_seed,entry_tier)
+		begin_remote.rpc_id(peer_id,player_info,entry_seed,entry_tier,session)
 	else:_sync_lobby()
 
 @rpc("any_peer","call_remote","reliable")
-func client_world_ready()->void:
-	if not multiplayer.is_server():return
+func client_world_ready(run:=0)->void:
+	if not multiplayer.is_server() or run!=session:return
 	var peer_id:=multiplayer.get_remote_sender_id()
 	if is_instance_valid(staging):waiting[peer_id]=true
 	else:_send_arrival(peer_id)
@@ -1036,6 +1044,7 @@ func enter_world(packet:PackedByteArray,length:int)->void:
 		if state.players.has(id):staging.players[id].warp=state.players[id].get("warp",0)
 	snapshots.advance(state.sequence)
 	staging.recv_full(state)
+	staging.retry.greet()
 	var p:=staging.local_player()
 	var spawn:Dictionary=state.players[p.peer_id]
 	p.position=spawn.pos;p.target_position=p.position;p.visual_root.rotation.y=spawn.yaw
@@ -1044,13 +1053,13 @@ func enter_world(packet:PackedByteArray,length:int)->void:
 	_reveal()
 
 @rpc("authority", "call_remote", "reliable")
-func begin_remote(roster:Dictionary,seed_value:int,tier:int) -> void:
+func begin_remote(roster:Dictionary,seed_value:int,tier:int,run:=0) -> void:
 	if is_instance_valid(world) or is_instance_valid(entry) or returning_to_menu:return
 	connecting = false; lobby_active = false
 	player_info = roster
 	# The terrain and sites are seeded during _ready, before the first full
 	# snapshot. Joining a saved kingdom must use the host's seed from frame one.
-	if await _stage_world(seed_value,tier):client_world_ready.rpc_id(1)
+	if await _stage_world(seed_value,tier):client_world_ready.rpc_id(1,run)
 
 @rpc("authority","call_remote","reliable")
 func connection_rejected()->void:
@@ -1061,24 +1070,46 @@ func connection_rejected()->void:
 func retry_expedition()->void:
 	if not multiplayer.is_server() or not is_instance_valid(world) or not world.ended:return
 	var value:int=world.expedition.seed_value
-	ready_peers.clear()
-	for id in player_info:
-		if id!=1:restart_remote.rpc_id(id,player_info,value)
+	_call_crew(value,1)
 	_restart(player_info,value)
 
-@rpc("authority","call_remote","reliable")
-func restart_remote(roster:Dictionary,value:int)->void:
-	if multiplayer.is_server():return
+## Everyone leaves the lost land together and loads the next one behind the curtain.
+func _call_crew(value:int,tier:int)->void:
+	session+=1
+	ready_peers.clear();waiting.clear()
+	for id in player_info:
+		if id!=1:restart_remote.rpc_id(id,player_info,value,tier,session)
+
+## Fort 57: back to the day before the lost night. The snapshot is unpacked exactly like a save, so
+## nothing of the raid, its votes, dungeon runs or menus can follow, and every dwarf returns as it was.
+func try_night_again()->void:
+	if not multiplayer.is_server() or not is_instance_valid(world) or not world.ended or is_instance_valid(entry) or returning_to_menu:return
+	var data:Dictionary=world.retry.rewind()
+	if data.is_empty():return
+	var autosave:bool=world.autosave_enabled
+	entry_seed=int(data.world.expedition.seed);entry_tier=int(data.world.hearth_level)
+	_call_crew(entry_seed,entry_tier)
+	_discard_world()
+	pending_save=data
+	if not await _raise():return
+	world.autosave_enabled=autosave
+	world.retry.greet()
+
+func _discard_world()->void:
 	if is_instance_valid(world):
-		remove_child(world);world.queue_free();world=null
+		remove_child(world);world.queue_free()
+	world=null
+
+@rpc("authority","call_remote","reliable")
+func restart_remote(roster:Dictionary,value:int,tier:=1,run:=0)->void:
+	if multiplayer.is_server():return
+	_discard_world()
 	if is_instance_valid(staging):remove_child(staging);staging.queue_free();staging=null
 	if is_instance_valid(entry):entry.queue_free();entry=null
-	begin_remote(roster,value,1)
+	begin_remote(roster,value,tier,run)
 
 func _restart(roster:Dictionary,value:int)->void:
-	if is_instance_valid(world):
-		remove_child(world)
-		world.queue_free()
+	_discard_world()
 	player_info=roster
 	_start_world(value)
 	world.autosave_enabled=false
@@ -1086,6 +1117,7 @@ func _restart(roster:Dictionary,value:int)->void:
 		world.prepare_network_player(1,roster[1])
 		world.configure_opening_day(roster.size())
 		if not "--fort-test" in OS.get_cmdline_user_args():world.pieces.starter()
+		world.retry.keep()
 		world.show_toast("Same expedition, fresh start. Use a manual save to keep this run.",6)
 
 func _start_world(value:=-1) -> void:
@@ -1122,7 +1154,7 @@ func _leave_game(reason:="Returned to title.") -> void:
 	if returning_to_menu:return
 	returning_to_menu=true
 	pings.clear();probes.clear();probe_at=0
-	snapshots=FortSnapshots.new();snapshot_sequence=0
+	snapshots=FortSnapshots.new();snapshot_sequence=0;session=0
 	waiting.clear()
 	if is_instance_valid(invites):invites.queue_free()
 	if is_instance_valid(entry):entry.queue_free();entry=null
@@ -1252,4 +1284,5 @@ func personal_event(kind:String,data:Dictionary)->void:
 	if kind=="notice":world.show_toast(data.text)
 	elif kind=="resume_dwarf" and world.local_player():
 		world.local_player().look_yaw=data.yaw;world.local_player().look_pitch=data.pitch;world.local_player().fuel=data.fuel
+	elif kind=="strike_denied" and world.local_player():world.local_player().corrected(data)
 	elif kind=="dash" and world.local_player():world.local_player().dash_time=0.40

@@ -47,7 +47,7 @@ func night_start()->void:
 		var out:=maxf(52,world.build_radius()+15)
 		at=Vector3(sin(turn)*out,0,cos(turn)*out)
 		if world.hearth_level<2 or not (FortRustscar.on_terrace(at) or (world.expedition.terrain_enabled and FortTerrain.reserved(at,world.expedition.seed_value,4))):break
-	var hp:=1200.*FortBalance.colossus_multiplier(world.players.size())*(.75 if fate==ESCAPED else 1.)
+	var hp:=1200.*FortBalance.colossus_multiplier(world.players.size())*(.75 if fate==ESCAPED else 1.)*world.retry.mercy()
 	world.broadcast("recv_enemy",[910000+world.wave,KIND,FortGround.on(at),hp,-10])
 	world.broadcast("recv_notice",["NIGHT %d / KILNMAW. Dodge the charge, then strike the open furnace!"%world.wave])
 
@@ -145,7 +145,7 @@ func _choose(id:int,e:Dictionary)->bool:
 		"wind":
 			e.maw_way=way;e.maw_reach=clampf(gap+4.,8.,14.)
 			var goal:=pos+way*float(e.maw_reach);goal.y=prey.position.y
-			e.maw_hits=[]
+			e.maw_hits=[];e.maw_past=[]
 			_enter(e,"wind",WIND);_tell(e,"maw_wind",goal)
 	return true
 
@@ -185,13 +185,16 @@ func _lob(e:Dictionary)->void:
 func _charge(id:int,e:Dictionary,delta:float)->void:
 	var body:CharacterBody3D=e.node
 	var start:=body.position
+	if not e.has("maw_past"):e.maw_past=[] # a save from before Fort 57
 	e.grid=false;e.climbing=false;e.bumped=false
 	world.horde._move(e,body,e.maw_way,delta,RUSH)
 	var end:=body.position
 	for p:FortPlayer in world.players.values():
-		if p.health<=0 or p.peer_id in e.maw_hits or absf(p.position.y-end.y)>2.2:continue
+		if p.health<=0 or p.peer_id in e.maw_hits or p.peer_id in e.maw_past or absf(p.position.y-end.y)>2.2:continue
 		var near:=Geometry3D.get_closest_point_to_segment(p.position,start,end) if start!=end else end
 		if Vector2(p.position.x-near.x,p.position.z-near.z).length()>WIDTH:continue
+		# Someone who rolled through it was missed, and stays missed for the rest of this charge.
+		if FortStrike.slips(world,p):e.maw_past.append(p.peer_id);continue
 		e.maw_hits.append(p.peer_id)
 		world._set_health(p.peer_id,p.health-28.)
 		_tell(e,"maw_bump",p.position+Vector3.UP)

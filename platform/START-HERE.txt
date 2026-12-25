@@ -1,10 +1,10 @@
-Fort 56 · Kilnmaw
+Fort 57 · Light and Heavy
 
-Update Fort on every computer and keep Buildcade open while playing. Fort 55 and Fort 56 can't join each other. Windows, Mac and Linux players can share an expedition. Back up your expedition before updating.
+Update Fort on every computer and keep Buildcade open while playing. Fort 56 and Fort 57 can't join each other. Windows, Mac and Linux players can share an expedition. Back up your expedition before updating.
 
-New in Fort 56
+New in Fort 57
 
-A boss, Kilnmaw, walks in with the raid on night three. You get a warning the day before. Step out of the marked ground before it fills. When a charge misses, its furnace hangs open and every hit counts double.
+Left click strikes and right click hits hard. Hold right click to charge a smash. Left, right sweeps a crowd. Left, left, right launches raiders. Three lefts and a right is your class finisher. Q dodges, and so does Ctrl. On a Mac use Q, because macOS counts Ctrl + click as a right click. After a defeat, the host can choose Try the night again.
 
 On a Mac
 

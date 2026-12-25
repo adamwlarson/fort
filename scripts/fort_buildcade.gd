@@ -204,9 +204,11 @@ func _process(_delta: float) -> void:
 func unlock(achievement: String) -> Dictionary:
 	return await _post("unlock",{"name":achievement})
 
-func phase(night: bool, wave: int) -> void:
+## `counted` leaves out the nights a crew only won on another try, against a smaller raid.
+func phase(night: bool, wave: int, counted := -1) -> void:
 	if not connected():return
 	_post("presence",{"status":("Night " if night else "Dawn ")+str(wave)})
 	if not night and wave>0:
 		unlock("First dawn")
-		_post("score",{"name":"Nights survived","score":wave})
+		var score:=wave if counted<0 else counted
+		if score>0:_post("score",{"name":"Nights survived","score":score})

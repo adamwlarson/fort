@@ -14,7 +14,7 @@ const FILES:={
 	"oath_bell":["oath_bell"],"oath_thorn":["oath_thorn"],"oath_star":["oath_star"],"oath_united":["oath_united"],
 	"hit":["hit_1","hit_2"],"chop":["chop_1","chop_2"],"mine":["mine_1","mine_2"],"crystal":["crystal_1"],
 	"build":["hammer_1","hammer_2"],"construction":["hammer_1","hammer_2"],"hammer":["hit_2"],"build_done":["build_done_1"],
-	"deposit":["deposit_1"],"ability":["ability_1"],"swing":["swing_1"],"shot":["ballista_1"],"crossbow":["crossbow_1"],
+	"deposit":["deposit_1"],"ability":["ability_1"],"swing":["whoosh_light_1","whoosh_light_2"],"shot":["ballista_1"],"crossbow":["crossbow_1"],
 	"night":["raid_horn_1"],"dawn":["dawn_1"],"arc":["arc_1"],"frost_shell":["frost_1"],"fuse":["fuse_1"],"blast":["blast_1"],
 	"gate_move":["gate_move_1"],"gate_stop":["gate_stop_1"],"mend":["heal_1"],"heal":["heal_1"],
 	"hoof":["hoof_1"],"hoof_pair":["hoof_2"],
@@ -25,10 +25,16 @@ const FILES:={
 	"chest":["chest_1"],"hearth_up":["hearth_up_1"],"cook":["cook_1"],"eat":["eat_1"],
 	"animal_rabbit":["animal_rabbit_1"],"animal_deer":["animal_deer_1"],"animal_stag":["animal_stag_1"],"animal_boar":["animal_boar_1"],"animal_boar_charge":["animal_boar_charge_1"],
 	"animal_fox":["animal_fox_1"],"animal_ram":["animal_ram_1"],"animal_tortoise":["animal_tortoise_1"],"animal_salamander":["animal_salamander_1"],"animal_yak":["animal_yak_1"],
+	# Fort 57: blows. Made by art_source/audio/feel57.py; the bell is the oath bell played higher.
+	"swing_heavy":["whoosh_heavy_1"],"swing_spin":["whoosh_spin_1"],"cut":["cut_1","cut_2"],"thud":["thud_1","thud_2"],"quake":["quake_1"],
+	"charge_rise":["charge_rise_1"],"charge_ready":["charge_ready_1"],"roll":["roll_1"],"perfect":["perfect_1"],"rocket":["rocket_1"],
+	"shield_ring":["shield_ring_1"],"bell_toll":["oath_bell"],
 	"animal_hurt_small":["animal_hurt_small_1"],"animal_hurt_large":["animal_hurt_large_1"],
 }
 ## Trim per sound, in dB, on top of what the caller asks for.
 const GAIN:={"step_grass":-9.0,"step_stone":-8.0,"splash_step":-5.0,"ui_click":-8.0,"swing":-4.0,"hit":-3.0,"enemy_hurt":-5.0,"enemy_die":-4.0,"night":3.0,"level_up":-3.0,"build":-3.0,"construction":-6.0,"crystal":-4.0}
+## Recordings that are silent before the blow are started at the blow, seconds into the file.
+const ONSET:={"hit_2":.70,"chop_1":.98}
 const LOOPS:={"amb_day":"Ambience","amb_night":"Ambience","amb_water":"Ambience","jetpack_loop":"SFX"}
 const LINES:=["attack_1","attack_2","hurt_1","hurt_2","down","revive","ability","night","dawn","full","level","build"]
 
@@ -132,7 +138,7 @@ func play(kind:String,volume:=-13.0)->void:
 	player.stream=source;player.bus="SFX"
 	player.volume_db=volume+float(GAIN.get(kind,0.0))+(6.0 if clips.has(kind) else 0.0)
 	player.pitch_scale=randf_range(0.94,1.06)
-	add_child(player);player.finished.connect(_release.bind(kind,player));player.play()
+	add_child(player);player.finished.connect(_release.bind(kind,player));player.play(_onset(source))
 
 ## A sound that happens somewhere: it gets quieter with distance and sits left or right.
 func play_at(kind:String,at:Vector3,volume:=-4.0,pitch:=1.0,reach:=62.0)->void:
@@ -145,7 +151,19 @@ func play_at(kind:String,at:Vector3,volume:=-4.0,pitch:=1.0,reach:=62.0)->void:
 	var player:=AudioStreamPlayer3D.new()
 	player.stream=source;player.bus="SFX";player.unit_size=7.0;player.max_distance=reach
 	player.volume_db=volume+float(GAIN.get(kind,0.0));player.pitch_scale=pitch if kind.begins_with("deep_seal") else pitch*randf_range(0.94,1.06)
-	player.position=at;add_child(player);player.finished.connect(_release.bind(kind,player));player.play()
+	player.position=at;add_child(player);player.finished.connect(_release.bind(kind,player));player.play(_onset(source))
+
+static func _onset(source:AudioStream)->float:
+	return float(ONSET.get(source.resource_path.get_file().get_basename(),0.))
+
+## A sound that belongs to something and may be cut short by it. Null when nothing plays.
+func sustain(kind:String,target:Node3D,volume:=-8.)->AudioStreamPlayer3D:
+	if not enabled or silent:return null
+	var source:=_pick(kind)
+	if source==null:return null
+	var player:=AudioStreamPlayer3D.new();player.stream=source;player.bus="SFX";player.unit_size=7.;player.max_distance=40.;player.volume_db=volume
+	target.add_child(player);player.finished.connect(player.queue_free);player.play()
+	return player
 
 ## One of a dwarf's spoken lines, from where they stand. Lines never talk over each other
 ## for the same dwarf, and at most two dwarves speak at once.

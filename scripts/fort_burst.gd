@@ -93,6 +93,46 @@ static func _rail(st:SurfaceTool,p:Vector3,q:Vector3)->void:
 	for v in [[p,0.],[q,0.],[q,1.],[p,0.],[q,1.],[p,1.]]:
 		st.set_uv(Vector2.ZERO);st.set_uv2(Vector2(1.,v[1]));st.add_vertex(v[0]+Vector3.UP*v[1])
 
+## Fort 57. A band of `steps` quads: UV.x along it, UV.y across.
+static func _band(steps:int,copies:=1)->ArrayMesh:
+	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for c in copies:
+		for i in steps:
+			var a:=float(i)/steps;var b:=float(i+1)/steps
+			for uv in [Vector2(a,0),Vector2(b,0),Vector2(b,1),Vector2(a,0),Vector2(b,1),Vector2(a,1)]:
+				st.set_uv(uv);st.set_uv2(Vector2(float(c)/copies,fposmod(c*.61803+.3,1.)));st.add_vertex(Vector3(uv.x,uv.y,0))
+	return st.commit()
+
+## A dwarf's shield, two units tall, bulging toward +Z. UV2.x is the distance from its rim.
+static func _shield()->ArrayMesh:
+	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var wide:=func(y:float)->float:return .84-.05*sin(clampf((y-.1)/.9,0.,1.)*PI) if y>.1 else .84*pow(maxf(0.,1.-pow((.1-y)/1.1,1.7)),.8)
+	var put:=func(u:float,y:float)->void:
+		var half:float=wide.call(y)
+		var top:=.88+.12*pow(1.-absf(u),1.6)+.07*pow(absf(u),4.) # a point in the middle, ears at the corners
+		var x:=u*half
+		var rise:=y if y<.1 else lerpf(.1,top,(y-.1)/.9)
+		st.set_uv(Vector2(x,y));st.set_uv2(Vector2(minf(half*(1.-absf(u)),minf((1.-y)*.9,(1.+y)*.7)),0.));st.add_vertex(Vector3(x,rise,.34*(1.-x*x)-.10*y*y))
+	for j in 14:
+		for i in 12:
+			var u:=-1.+i/6.;var v:=-1.+i/6.+1./6.
+			var y:=-1.+j/7.;var z:=-1.+j/7.+1./7.
+			for c in [[u,y],[v,y],[v,z],[u,y],[v,z],[u,z]]:put.call(c[0],c[1])
+	return st.commit()
+
+## The Warden's bell, one unit tall. UV: (round it, up it).
+static func _bell()->ArrayMesh:
+	var profile:=[Vector2(.70,.03),Vector2(.76,.0),Vector2(.75,.05),Vector2(.60,.16),Vector2(.49,.34),Vector2(.43,.55),Vector2(.39,.72),Vector2(.33,.85),Vector2(.20,.94),Vector2(.09,.965),Vector2(.09,1.04),Vector2(.0,1.06)]
+	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES);st.set_smooth_group(0)
+	var n:=28
+	for i in profile.size()-1:
+		for j in n:
+			for c in [[i,j],[i,j+1],[i+1,j+1],[i,j],[i+1,j+1],[i+1,j]]:
+				var q:Vector2=profile[c[0]];var a:float=TAU*c[1]/n
+				st.set_uv(Vector2(float(c[1])/n,clampf(q.y,0.,1.)));st.add_vertex(Vector3(cos(a)*q.x,q.y,sin(a)*q.x))
+	st.generate_normals()
+	return st.commit()
+
 static func mesh(kind:String)->ArrayMesh:
 	if meshes.has(kind):return meshes[kind]
 	var made:ArrayMesh
@@ -109,13 +149,23 @@ static func mesh(kind:String)->ArrayMesh:
 		"lane":made=_lane()
 		"cone":made=_cone()
 		"rim":made=_rim()
+		"arc":made=_band(72)
+		"helix":made=_band(40,4)
+		"slash","pow","crack":made=_quads(1)
+		"gather":made=_quads(22)
+		"shield":made=_shield()
+		"bell":made=_bell()
 	meshes[kind]=made
 	return made
 
 const SHADERS:={"puff":preload("res://assets/shaders/burst_puff.gdshader"),"spark":preload("res://assets/shaders/burst_spark.gdshader"),
 	"star":preload("res://assets/shaders/burst_star.gdshader"),"wave":preload("res://assets/shaders/burst_wave.gdshader"),
 	"chunk":preload("res://assets/shaders/burst_chunk.gdshader"),"spike":preload("res://assets/shaders/burst_spike.gdshader"),
-	"warning":preload("res://assets/shaders/burst_warning.gdshader"),"ribbon":preload("res://assets/shaders/burst_ribbon.gdshader")}
+	"warning":preload("res://assets/shaders/burst_warning.gdshader"),"ribbon":preload("res://assets/shaders/burst_ribbon.gdshader"),
+	"arc":preload("res://assets/shaders/burst_arc.gdshader"),"slash":preload("res://assets/shaders/burst_slash.gdshader"),
+	"pow":preload("res://assets/shaders/burst_pow.gdshader"),"crack":preload("res://assets/shaders/burst_crack.gdshader"),
+	"shield":preload("res://assets/shaders/burst_shield.gdshader"),"bell":preload("res://assets/shaders/burst_bell.gdshader"),
+	"helix":preload("res://assets/shaders/burst_helix.gdshader"),"gather":preload("res://assets/shaders/burst_gather.gdshader"),"ghost":preload("res://assets/shaders/burst_ghost.gdshader")}
 
 ## One burst. `kind` names the mesh, its first word the shader. Returns null when nothing is drawn.
 static func throw(parent:Node,kind:String,at:Vector3,seconds:float,values:Dictionary,reach:=6.,must:=false)->MeshInstance3D:
@@ -218,20 +268,40 @@ static func pillar(parent:Node,at:Vector3,tint:Color,radius:=.9,height:=3.2)->vo
 
 ## Where a blow is about to land. Returns the node so its owner can move or cancel it.
 static func warning(parent:Node,at:Vector3,radius:float,seconds:float,tint:=Color(1.,.10,.03))->MeshInstance3D:
-	return throw(parent,"warning",at+Vector3.UP*.14,seconds,{"extent":Vector2(radius,radius),"tint":tint},radius+.5,true)
+	return _posted(parent,throw(parent,"warning",at+Vector3.UP*.14,seconds,{"extent":Vector2(radius,radius),"tint":tint},radius+.5,true),radius)
+
+## Fort 57: warnings that lie over one another shared one red puddle with the dwarf lost in it. Each
+## one on top of others fills its floor less, and all of them clear a little round the local dwarf.
+## The rims, which say where to stand, stay as bright as they were.
+static var posted:Array=[]
+static func _posted(parent:Node,node:MeshInstance3D,radius:float)->MeshInstance3D:
+	if not node:return node
+	var under:=0
+	for i in range(posted.size()-1,-1,-1):
+		if not is_instance_valid(posted[i]):posted.remove_at(i);continue
+		if posted[i].position.distance_to(node.position)<radius+float(posted[i].get_meta("radius")):under+=1
+	node.set_meta("radius",radius);posted.append(node)
+	node.material_override.set_shader_parameter("floor_cover",1./(1.+.9*under))
+	return node
+
+static func clear_feet(at:Vector3)->void:
+	for i in range(posted.size()-1,-1,-1):
+		if not is_instance_valid(posted[i]):posted.remove_at(i);continue
+		posted[i].material_override.set_shader_parameter("feet",at)
 
 static func lane(parent:Node,from:Vector3,to:Vector3,width:float,seconds:float,tint:=Color(1.,.10,.03))->MeshInstance3D:
 	var way:=to-from;var flat:=Vector3(way.x,0,way.z)
 	if flat.length_squared()<.04:return null
 	var node:=throw(parent,"lane",from+Vector3.UP*.16,seconds,{"extent":Vector2(width,flat.length()),"lane":1.,"tint":tint},flat.length()+1.,true)
 	if node:
+		_posted(parent,node,width)
 		node.rotation=Vector3(atan2(way.y,flat.length()),atan2(-flat.x,-flat.z),0)
 	return node
 
 static func cone(parent:Node,from:Vector3,to:Vector3,seconds:float)->MeshInstance3D:
 	var way:=to-from;var size:=Vector2(way.x,way.z).length()
 	var node:=throw(parent,"cone",from+Vector3.UP*.16,seconds,{"extent":Vector2(size,size)},size+1.,true)
-	if node:node.rotation.y=atan2(-way.x,-way.z)
+	if node:node.rotation.y=atan2(-way.x,-way.z);_posted(parent,node,size*.4)
 	return node
 
 static func rim(parent:Node,radius:float,seconds:float)->MeshInstance3D:
@@ -334,9 +404,14 @@ static func streak(parent:Node,from:Vector3,to:Vector3,tint:Color,width:=.035)->
 static func rehearse(stage:Node3D)->void:
 	if quiet():return
 	var at:=Vector3(0,.6,0)
-	for kind in ["puff","puff_small","spark","spark_small","star","wave","chunk","spike","warning","lane","cone","rim"]:
+	for kind in ["puff","puff_small","spark","spark_small","star","wave","chunk","spike","warning","lane","cone","rim","arc","helix","slash","pow","crack","shield","bell","gather"]:
 		throw(stage,kind,at,.5,{},6.,true)
 	ribbon(stage,[[[at,at+Vector3.UP],1.]],Color.WHITE,.05,.5)
+	# A weapon's arc, a raider seen through, a word: all of them first appear in the middle of a fight.
+	var cut:=MeshInstance3D.new();cut.mesh=mesh("arc")
+	var steel:=ShaderMaterial.new();steel.shader=preload("res://assets/shaders/swing_trail.gdshader");cut.material_override=steel;cut.position=at;stage.add_child(cut)
+	var shade:=MeshInstance3D.new();shade.mesh=mesh("chunk");shade.position=at;_age(stage,shade,"ghost",.5,{})
+	var thin:=MeshInstance3D.new();thin.mesh=mesh("chunk");thin.material_override=FortSight.paint();thin.position=at;stage.add_child(thin)
 	# The short lights need every surface around them drawn once with a lamp nearby.
 	var lamp:=OmniLight3D.new();lamp.position=Vector3(0,1.2,0);lamp.omni_range=9.;lamp.light_energy=.6;stage.add_child(lamp)
 	var frost:=MeshInstance3D.new();frost.mesh=FortArcFX.frost_ball();frost.position=Vector3(-1.5,1.,0);stage.add_child(frost)

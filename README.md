@@ -4,6 +4,8 @@ A playable Godot co-op survival build for one to eight dwarves. Gather by day, r
 
 ## Play
 
+**Fort 57 · Light and Heavy** · Light and heavy combos, a dodge roll, a finisher for each class, and another try at a lost night. **Left click** strikes, **right click** hits hard, **Q** dodges. [Controls and changes](RELEASE_NOTES_57.md)
+
 **Fort 56 · Kilnmaw** · A boss walks in on night three, the effects across the game are redrawn, and Fort now runs on Linux. [What changed](RELEASE_NOTES_56.md)
 
 **Fort 55 · Hearth on a Mac** · Fort now runs on Macs as well as Windows, and the camera stays out of the grass. [What changed](RELEASE_NOTES_55.md)

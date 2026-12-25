@@ -15,6 +15,8 @@ extends RefCounted
 # it is beside something built.
 const THINK:=.3
 const MELEE:=1.6
+const ELBOW:=1.35
+const ELBOW_BIG:=1.55
 const HEARTH_REACH:=2.45
 const MOVE:=0
 const PREY:=1
@@ -70,7 +72,7 @@ func simulate(id:int,e:Dictionary,delta:float)->void:
 	if e.has("swing_target") and e.act!=PREY and e.act!=HEARTH:e.erase("swing_target")
 	match int(e.get("act",MOVE)):
 		MOVE:_move(e,body,e.dir,delta)
-		PREY:_fight(e,body)
+		PREY:_fight(e,body,delta)
 		HEARTH:_raid_hearth(e,body)
 		WALL:_batter(e,body,delta)
 
@@ -249,7 +251,7 @@ func _ram(e:Dictionary,body:CharacterBody3D)->bool:
 			_target_wall(e,-piece-1,hit.position,true);return true
 	return false
 
-func _crowd(pos:Vector3)->Vector3:
+func _crowd(pos:Vector3,least:=.01)->Vector3:
 	var push:=Vector3.ZERO
 	var cx:=floori(pos.x/1.5);var cz:=floori(pos.z/1.5)
 	for x in range(cx-1,cx+2):
@@ -259,7 +261,7 @@ func _crowd(pos:Vector3)->Vector3:
 			for other in list:
 				var ax:float=pos.x-other.x;var az:float=pos.z-other.z
 				var d:=ax*ax+az*az
-				if d>.01 and d<.8 and absf(pos.y-other.y)<2.0:
+				if d>least and d<.8 and absf(pos.y-other.y)<2.0:
 					var scale:=.8/sqrt(d)
 					push.x+=ax*scale;push.z+=az*scale
 	return push.limit_length(1.6)
@@ -320,12 +322,28 @@ func _impact(e:Dictionary,target:int)->bool:
 		e.swing_target=target
 	return false
 
-func _fight(e:Dictionary,body:CharacterBody3D)->void:
+## Fighting distance: nobody stands inside the dwarf it is hitting, and those side by side spread
+## out around it. Slower than a dwarf walks, so pressing in on a raider still works.
+func _keep_off(e:Dictionary,body:CharacterBody3D,away:Vector3,delta:float)->void:
+	var room:=ELBOW_BIG if e.kind=="Brute" else ELBOW
+	var gap:=away.length()
+	# The list of positions is a tenth of a second old: do not flee from oneself.
+	var shift:=_crowd(body.position,.05)*.6
+	if gap>.05:
+		var out:=away/gap
+		# Round the dwarf, never further off than the ring.
+		shift-=out*shift.dot(out)
+		if gap<room:shift+=out*minf(1.,(room-gap)*4.)
+	if shift.length_squared()<.02:return
+	_move(e,body,shift.limit_length(1.),delta,1.9)
+
+func _fight(e:Dictionary,body:CharacterBody3D,delta:float)->void:
 	var p:FortPlayer=world.players.get(int(e.prey))
 	if not p or p.health<=0:e.erase("swing_target");e.act=MOVE;e.dir=Vector3.ZERO;e.think_at=0.0;return
 	var dx:=p.position.x-body.position.x;var dz:=p.position.z-body.position.z
 	if dx*dx+dz*dz>(MELEE+.35)*(MELEE+.35) or absf(p.position.y-body.position.y)>=2.5:
 		e.erase("swing_target");e.act=MOVE;e.dir=Vector3(dx,0,dz).normalized();e.think_at=0.0;return
+	_keep_off(e,body,Vector3(-dx,0,-dz),delta)
 	e.moving=false;_face(body,p.position)
 	if e.kind=="Sapper":world.raiders.arm(e);return
 	if _impact(e,p.peer_id):

@@ -7,6 +7,7 @@ const B:=preload("res://scripts/fort_vault_book.gd")
 const Theatre:=preload("res://scripts/fort_vault_scene.gd")
 const Menu:=preload("res://scripts/fort_vault_ui.gd")
 const D:=preload("res://scripts/fort_deep_book.gd")
+const DODGE_REST:=.34
 var deep:=preload("res://scripts/fort_deep.gd").new()
 var w:FortWorld
 var theatre:Theatre
@@ -183,6 +184,11 @@ func action(id:int,data:Dictionary)->void:
 		if cmd=="dodge" and s.phase in ["trial","boss"] and elapsed>=s.evade.get(id,0.):
 			s.evade[id]=elapsed+(1.45 if s.gifts.get(id,-1)==2 else 2.9)*(.8 if deep.active() and deep.worn(p)==1 else 1.)
 			last_dodge[id]=elapsed
+			# A vault dodge never locks the arms: it can only shorten what is left of a swing.
+			var key:="%d/attack"%id
+			var ready:=float(w.cooldowns.get(key,-100.))
+			FortStrike.break_off(w,p)
+			w.cooldowns[key]=minf(ready,w.clock+DODGE_REST) if not GameData.ranged(p.weapon) else ready
 			w.broadcast("recv_vault_step",[id])
 		return
 	if cmd=="charm":deep.equip(p,arg);return
@@ -213,10 +219,16 @@ func dodge(id:int)->void:
 	if not w.players.has(id) or not inside(id):return
 	var p:FortPlayer=w.players[id]
 	p.invulnerable=maxf(p.invulnerable,.43)
+	var run:=p.velocity if p.motion.frames.is_empty() else p.motion.velocity
+	var way:=Vector3(run.x,0,run.z)
 	if p.is_local_player():
 		var input:=Input.get_vector("move_left","move_right","move_forward","move_back")
 		p.vault_dir=Vector3(input.x,0,input.y).rotated(Vector3.UP,p.look_yaw).normalized() if input.length()>.1 else p.aim_direction()
 		p.vault_dash=.17
+		way=p.vault_dir
+		if not GameData.ranged(p.weapon):p.attack_cooldown=minf(p.attack_cooldown,DODGE_REST)
+	p.start_dodge(way.normalized() if way.length()>.5 else p.visual_root.basis.z,false,DODGE_REST)
+	p.roll_left=0.
 	w.sound.play_at("swing",p.position,-5.,1.28)
 
 func idle()->void:
@@ -381,7 +393,9 @@ func advance(dt:float)->void:
 
 func harm(id:int,amount:float)->void:
 	var p:FortPlayer=w.players[id]
-	if p.health<=0 or elapsed-float(last_dodge.get(id,-2.))<.43 or elapsed<recovery.get(id,0.):return
+	if p.health<=0:return
+	if elapsed-float(last_dodge.get(id,-2.))<.43:FortStrike.evade(w,p);return
+	if elapsed<recovery.get(id,0.) or w.clock<p.leap_until:return
 	recovery[id]=elapsed+.34
 	var scale:float=(.70 if s.gifts.get(id,-1)==1 else 1.)*(1.+.055*(s.depth-1))
 	if s.gate==0:scale*=1.-.01*int(p.boons.get("resist",0))
@@ -480,9 +494,26 @@ func impact(alive:Array)->void:
 	if deep.active() and s.phase=="trial":s.next=elapsed+(1.54 if s.hard else 2.86)
 	sync()
 
-func strike(p:FortPlayer,direction:Vector3,weapon:String,slam:=false,step:=0)->void:
-	if not inside(p.peer_id) or s.phase not in ["trial","boss"] or s.finale:return
-	if s.phase=="trial" and (s.foes.is_empty() or s.foes[0].kind=="rune"):return
+## What stands on the floor to be struck, for a lunge.
+func bodies()->Array:
+	var found:=[]
+	if s.phase not in ["trial","boss"] or s.finale:return found
+	for f in s.foes:
+		if f.kind!="rune":found.append({"key":"foe","at":B.at(f.pos),"body":1.24 if f.kind!="keeper" else 2.37})
+	if s.foes.is_empty() and s.phase=="boss":found.append({"key":"boss","at":B.at(s.center),"body":2.48})
+	return found
+
+func strike(p:FortPlayer,direction:Vector3,weapon:String,slam:=false,move:="light1",charge:=0.)->void:
+	if not inside(p.peer_id):return
+	var melee:=not slam and not GameData.ranged(weapon)
+	var landed:=[]
+	if s.phase in ["trial","boss"] and not s.finale and not (s.phase=="trial" and (s.foes.is_empty() or s.foes[0].kind=="rune")):
+		landed=_strike(p,direction,weapon,slam,move,charge)
+	if melee:w.broadcast("recv_landed",[p.peer_id,move,[-1] if not landed.is_empty() else [],landed[0] if not landed.is_empty() else p.position+direction*2.+Vector3.UP,charge])
+	elif slam and not landed.is_empty():w.broadcast("recv_strike",[p.peer_id,[],3])
+
+## Returns where it landed, or nothing.
+func _strike(p:FortPlayer,direction:Vector3,weapon:String,slam:bool,move:String,charge:float)->Array:
 	var specs:Dictionary=GameData.WEAPONS[weapon]
 	var ranged:=GameData.ranged(weapon) and not slam
 	var toward:=B.flat(direction).normalized()
@@ -491,26 +522,44 @@ func strike(p:FortPlayer,direction:Vector3,weapon:String,slam:=false,step:=0)->v
 	var best:=INF
 	var spot:=Vector2.ZERO
 	var radius:=2.67 if s.foes.is_empty() else (2.37 if s.foes[0].kind=="keeper" else 1.24)
-	var reach:float=(6. if slam else float(specs.range))+radius
+	var melee:=not slam and not ranged
+	var spread:=melee and FortMoves.arc(weapon,move)<0.
+	var reach:float=(6. if slam else (FortMoves.reach(weapon,move) if melee else float(specs.range)))+radius
+	var also:=[]
 	for i in maxi(1,s.foes.size()):
 		var target:Vector2=s.foes[i].pos if not s.foes.is_empty() else s.center
 		var diff:=target-point
 		var dist:=diff.length()
-		if dist>reach or dist>=best:continue
-		if not slam and dist>radius:
+		if dist>reach:continue
+		if not slam and not spread and dist>radius:
 			if toward.dot(diff.normalized())<(.0 if not ranged else .25):continue
 			if ranged and absf(toward.cross(diff))>radius+.72:continue
-		best=dist;selected=i;spot=target
+		if not s.foes.is_empty() and s.foes[i].kind!="rune":also.append([dist,s.foes[i]])
+		# A light blow takes the foe the dwarf turned to, not one that is a hand closer to the side.
+		var worth:=dist+((1.-toward.dot(diff.normalized()))*3. if melee and dist>.1 else 0.)
+		if worth<best:best=worth;selected=i;spot=target
 	var power:=float(specs.damage)+(13. if p.role_id==0 and not ranged else 0.)
 	if weapon=="Hammer" and "Embermaul" in p.relics:power+=28
 	if weapon=="Crossbow" and "Stormstring" in p.relics:power+=25
 	if ranged:
 		var end:Vector3=B.at(spot,1.4) if selected>=0 else p.position+Vector3.UP+direction*specs.range
 		w.broadcast("recv_fx",[p.position+Vector3.UP,Color("#9eeaff"),"bolt","crossbow",end])
-	if selected<0:return
-	if not slam and FortStrike.finisher(weapon,step):power*=FortStrike.FINISHER.damage
-	hit(p.peer_id,selected,79. if slam else power*p.weapon_power(weapon),spot)
-	if not ranged:w.broadcast("recv_strike",[p.peer_id,[],3 if slam else FortStrike.power(weapon,step)])
+	if selected<0:return []
+	if melee:power*=FortMoves.damage(weapon,move,charge)
+	power=79. if slam else power*p.weapon_power(weapon)
+	var target:Variant=s.foes[selected] if not s.foes.is_empty() else null
+	var run:int=s.run;var room:String=s.phase
+	hit(p.peer_id,selected,power,spot)
+	# Light blows stay on one target. The big moves reach whoever else is close.
+	var more:=int(FortMoves.MOVES[move].targets) if melee and not move in FortMoves.LIGHTS else 0
+	also.sort_custom(func(a,b):return a[0]<b[0])
+	for row in also:
+		if more<=0 or s.run!=run or s.phase!=room or s.finale:break
+		if is_same(row[1],target):continue
+		for i in s.foes.size():
+			if is_same(s.foes[i],row[1]):
+				more-=1;hit(p.peer_id,i,power,row[1].pos);break
+	return [B.at(spot,1.2)]
 
 func hit(id:int,index:int,power:float,spot:Vector2)->void:
 	if not inside(id) or s.phase not in ["trial","boss"] or s.finale:return
@@ -602,7 +651,7 @@ func controls(p:FortPlayer,event:InputEvent)->bool:
 	if code==KEY_ESCAPE:ui.open();return true
 	if w.menu_open:return true
 	if deep.active() and deep.controls(code):return true
-	if code==KEY_Q:send("dodge");return true
+	if code in [KEY_Q,KEY_CTRL]:send("dodge");return true
 	if s.phase=="feast" and code in [KEY_1,KEY_2,KEY_3]:
 		send("bless",code-KEY_1);return true
 	if event is InputEventMouseMotion or event is InputEventMouseButton:return false

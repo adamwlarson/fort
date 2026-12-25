@@ -35,7 +35,19 @@ float stone(vec3 p) {
     return mix(mix(mix(hash(i),hash(i+a.xyy),f.x),mix(hash(i+a.yxy),hash(i+a.xxy),f.x),f.y),
                mix(mix(hash(i+a.yyx),hash(i+a.xyx),f.x),mix(hash(i+a.yxx),hash(i+1.),f.x),f.y),f.z);
 }
+#ifdef FORT_VEIL
+uniform float veil = 1.0;
+// Ordered dots, 4 by 4: no sorting, no blending, the same in every renderer.
+float veil_dot(vec2 at) {
+    ivec2 k = ivec2(int(at.x) & 3, int(at.y) & 3);
+    int a = k.x ^ k.y;
+    return (float(((a & 1) << 3) | ((k.y & 1) << 2) | ((a & 2)) | ((k.y & 2) >> 1)) + .5) / 16.;
+}
+#endif
 void fragment(){
+#ifdef FORT_VEIL
+    if (veil_dot(FRAGCOORD.xy) > veil && !IN_SHADOW_PASS) discard;
+#endif
     if (!FRONT_FACING) { NORMAL = -NORMAL; }
     float metal = step(.27,UV.x) - step(.75,UV.x);
     float heat = step(.75,UV.x);

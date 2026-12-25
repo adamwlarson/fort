@@ -25,7 +25,7 @@ static func clean(value:Variant)->Variant:
 	return value
 static func player_state(p:FortPlayer)->Dictionary:
 	var data:Dictionary={"class":p.class_id,"name":p.display_name,"position":p.position,"yaw":p.visual_root.rotation.y}
-	for k in ["health","carrying","travel_mode","ability_cooldown","attack_cooldown","rally_time","down_time","look_yaw","look_pitch","fuel","weapon","owned_weapons","loadout_revision","backpack_level","relics","armor","progression_revision","weapon_levels","weapon_revision","xp","level","stat_points","stats","stats_revision","rune","legacy_claims"]:data[k]=clean(p.get(k))
+	for k in ["health","carrying","travel_mode","ability_cooldown","attack_cooldown","rally_time","down_time","look_yaw","look_pitch","fuel","weapon","owned_weapons","loadout_revision","backpack_level","relics","armor","progression_revision","weapon_levels","weapon_revision","xp","level","stat_points","stats","stats_revision","rune","legacy_claims","buffs"]:data[k]=clean(p.get(k))
 	if p.world and p.world.vaults:p.world.vaults.checkpoint(p,data)
 	if p.world and p.world.kingdom:p.world.kingdom.checkpoint(p,data)
 	return data
@@ -50,7 +50,7 @@ static func capture(w:FortWorld)->Dictionary:
 	for id in w.pets.pets:
 		data.pet_runtime[id]=clean(w.pets.pets[id])
 		data.pet_runtime[id].net_pos=w.pets.pets[id].node.position;data.pet_runtime[id].net_yaw=w.pets.pets[id].node.rotation.y
-	for k in ["active","night","crew","hearth","duration","cutoff","pulses","pulse","lane_base","elapsed","total","spent","allowance","pulse_spent","next_spawn","sequence","pending_kind","warning_pulse","revision","metrics","reports","opening","power","fort_strength","next_crew","last_damage","first_reach","runners","summary"]:data.director[k]=clean(w.director.get(k))
+	for k in ["active","night","crew","hearth","duration","cutoff","pulses","pulse","lane_base","elapsed","total","spent","allowance","pulse_spent","next_spawn","sequence","pending_kind","warning_pulse","revision","metrics","reports","opening","power","fort_strength","next_crew","last_damage","first_reach","runners","summary","share"]:data.director[k]=clean(w.director.get(k))
 	data.director["rng"]=w.director.rng.state;data["expedition_rng"]=w.expedition.rng.state
 	data["castle_tick"]=w.castle.next_tick;data["encounter_tick"]=w.encounters.next_check
 	data["next_enemy"]=w.next_enemy_id;data["next_defense"]=w.next_defense_id;data["next_pet"]=w.pets.next_id
@@ -74,6 +74,7 @@ static func validate(data:Variant)->String:
 	if not s.castle.get("rooms") is Dictionary or not s.castle.rooms.has("0:0:0") or s.castle.rooms.size()>128:return "Invalid castle layout"
 	if not s.castle.has_all(["revision","research"]) or not s.expedition.has_all(["seed","event","revision","time","claimed","boss_night","bosses_defeated"]):return "Incomplete castle / world seed"
 	if not FortWorld.Roads.valid(s.get("roads",{})):return "Invalid village or roadside quest"
+	if not FortRetry.valid(s.get("retry",{})):return "Invalid night attempts"
 	if not FortWorld.Home.valid(s.get("home",{})):return "Invalid home or household inventory"
 	for id in s.get("roads",{}).get("rank",{}):
 		if int(id)-5>int(s.hearth_level):return "Village beyond the frontier"
@@ -92,6 +93,7 @@ static func validate(data:Variant)->String:
 		if not mode is int or mode<0 or mode>=FortMounts.MODELS.size():return "Invalid travel gear"
 		if not p.position is Vector3 or not p.position.is_finite() or not GameData.WEAPONS.has(p.weapon):return "Invalid dwarf location / equipment"
 		if not p.get("yaw") is float or not p.carrying is Dictionary or not p.weapon_levels is Dictionary or not strings(p.owned_weapons) or not strings(p.relics):return "Invalid dwarf equipment data"
+		if not p.get("buffs",{}) is Dictionary:return "Invalid dwarf meals"
 		for k in ["health","backpack_level","progression_revision","loadout_revision","weapon_revision"]:
 			if not number(p[k]):return "Invalid dwarf stats"
 	for id in data.defenses:
@@ -222,6 +224,7 @@ static func restore(w:FortWorld,data:Dictionary)->void:
 	w.clock=float(data.clock);w.saved_characters=data.characters.duplicate(true)
 	w.expedition.receive(s.expedition)
 	w.smith.receive(s.get("smith",{}))
+	w.retry.receive(s.get("retry",{}))
 	# Never bury buildings from a pre-terrain checkpoint. This compatibility flag
 	# is saved and sent to peers, so everyone reconstructs the same world.
 	if not s.expedition.has("terrain_enabled"):
@@ -293,7 +296,7 @@ static func restore_player(w:FortWorld,p:FortPlayer)->void:
 	p.apply_progression(saved.backpack_level,PackedStringArray(saved.relics),saved.armor,saved.progression_revision)
 	w.recv_loadout(p.peer_id,PackedStringArray(saved.owned_weapons),saved.weapon,saved.loadout_revision)
 	p.apply_weapon_levels(saved.weapon_levels,saved.weapon_revision)
-	for k in ["health","carrying","ability_cooldown","attack_cooldown","rally_time","down_time","look_yaw","look_pitch","fuel"]:
+	for k in ["health","carrying","ability_cooldown","attack_cooldown","rally_time","down_time","look_yaw","look_pitch","fuel","buffs"]:
 		if saved.has(k):p.set(k,clean(saved[k]))
 	var mode:=int(saved.get("travel_mode",0))
 	p.position=saved.position;p.target_position=p.position

@@ -76,24 +76,28 @@ class HudStub:
 	static func point(path:String)->void:FortHUD.test_settings_file=path
 
 func chains()->void:
+	# Fort 57 moved the chains to FortMoves and gave every melee weapon three blows.
 	var p:=FortPlayer.new()
 	p.weapon="Axe"
 	var steps:=[]
-	for i in 4:steps.append(FortStrike.advance(p,i*.6,.6))
-	check(steps==[0,1,2,0],"three quick axe swings chain and start over")
-	FortStrike.advance(p,2.4,.6)
-	check(FortStrike.advance(p,2.4+.6+FortStrike.GRACE+.05,.6)==0,"waiting too long starts the chain again")
-	FortStrike.advance(p,4.2,.6);p.weapon="Runeblade"
-	check(FortStrike.advance(p,4.5,.5)==0,"changing weapon starts a new chain")
+	for i in 4:
+		steps.append(FortStrike.upcoming(p,i*.6,false));FortStrike.remember(p,i*.6,steps[i])
+	check(steps==["light1","light2","light3","light1"],"three quick axe swings chain and start over")
+	FortStrike.remember(p,2.4,"light2")
+	check(FortStrike.upcoming(p,2.4+FortStrike.rest(p,"light2")+FortMoves.GRACE+.05,false)=="light1","waiting too long starts the chain again")
+	FortStrike.remember(p,4.2,"light1");p.weapon="Runeblade"
+	check(FortStrike.upcoming(p,4.5,false)=="light1","changing weapon starts a new chain")
 	p.free()
-	check(FortStrike.finisher("Axe",2) and not FortStrike.finisher("Hammer",1) and FortStrike.windup("Axe",2)>FortStrike.windup("Axe",0),"only light weapons finish with a heavier third blow")
+	check(FortMoves.damage("Axe","light3")>FortMoves.damage("Axe","light1") and FortMoves.windup("Axe","light3")>FortMoves.windup("Axe","light1"),"the third blow winds up longer and hits harder")
 	var every:=true
 	for index in 8:
 		var model:=FortArt.dwarf(index);var anim:=FortPlayer.find_animation(model)
-		for weapon in FortStrike.CHAINS:
-			for clip in FortStrike.CHAINS[weapon]:every=every and anim.has_animation(clip) and anim.get_animation(clip).length>FortStrike.CONTACT[clip]
+		for weapon in FortMoves.BLADES+FortMoves.MAULS+["Pike"]:
+			for move in FortMoves.MOVES:
+				var clip:=FortMoves.playable(anim,weapon,move)
+				every=every and anim.has_animation(clip) and anim.get_animation(clip).length>FortMoves.CONTACT[clip]
 		model.free()
-	check(every,"every keeper has every swing, with room after the hit")
+	check(every,"every keeper has a clip for every move, with room after the hit")
 
 func triangles(node:Node)->int:
 	var sum:=0
